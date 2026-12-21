@@ -1,0 +1,12 @@
+.out position position
+.out rgba color
+.out uv texcoord0
+.alias clip_xyzw v0
+.alias tint_rgba v1
+.alias tex_uv v2
+.proc main
+    mov position, clip_xyzw
+    mov rgba, tint_rgba
+    mov uv, tex_uv
+    end
+.end

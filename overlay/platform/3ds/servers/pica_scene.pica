@@ -1,0 +1,9 @@
+.out position position
+.out rgba color
+.alias clip_xyzw v0
+.alias tint_rgba v1
+.proc main
+    mov position, clip_xyzw
+    mov rgba, tint_rgba
+    end
+.end

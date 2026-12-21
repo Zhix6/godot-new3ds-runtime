@@ -1,0 +1,29 @@
+#!/usr/bin/env python
+import os
+import subprocess
+Import("env")
+
+common_3ds = [
+    "os_3ds.cpp",
+]
+
+common_3ds += SConscript("filesystem/SCsub")
+shader = env.PICA("servers/pica_scene.pica")
+shader_header = env.PICA_HEADER(shader)
+probe_shader_header = env.PICA_HEADER(env.PICA("servers/pica_uv_probe.pica"))
+scene = env.Object("servers/pica_renderer.cpp")
+env.Depends(scene, [shader_header, probe_shader_header])
+common_3ds += scene
+prog = env.add_program("#bin/godot", ["godot_3ds.cpp"] + common_3ds)
+
+def generate_3dsx(target, source, env):
+    smdh = target[1].get_abspath()
+    subprocess.run(["smdhtool", "--create", "Godot Runtime", "Experimental Godot runtime",
+                    "Godot contributors", source[2].get_abspath(), smdh], check=True)
+    romfs = os.path.dirname(source[1].get_abspath())
+    subprocess.run(["3dsxtool", "--romfs=" + romfs, "--smdh=" + smdh,
+                    source[0].get_abspath(), target[0].get_abspath()], check=True)
+
+
+env.Command([prog[0].get_abspath() + ".3dsx", prog[0].get_abspath() + ".smdh"],
+            [prog[0], "romfs/Game.pck", "icon.png"], generate_3dsx)
