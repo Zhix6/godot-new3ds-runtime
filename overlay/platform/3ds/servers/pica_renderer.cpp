@@ -356,7 +356,10 @@ bool PicaFrame::initialize() {
 }
 
 void PicaFrame::finalize() {
-	C3D_FrameSync();
+	// Drain the command queue without waiting for new VBlanks during APT exit.
+	printf("Exit: draining GPU queue\n");
+	C3D_Fini();
+	top_display = nullptr; // Citro3D owns and deletes its render targets.
 	if (uv_vertices) {
 		linearFree(uv_vertices);
 		uv_vertices = nullptr;
@@ -388,11 +391,7 @@ void PicaFrame::finalize() {
 		DVLB_Free(vertex_shader);
 		vertex_shader = nullptr;
 	}
-	if (top_display) {
-		C3D_RenderTargetDelete(top_display);
-		top_display = nullptr;
-	}
-	C3D_Fini();
+	printf("Exit: GPU released\n");
 }
 
 void PicaFrame::begin(const Color &p_clear) {

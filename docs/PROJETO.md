@@ -12,9 +12,9 @@ Desenvolver e validar um runtime nativo do Godot 4.7.1 para projetos offline no 
 | Malhas 3D sólidas | O PICA200 desenhou o cubo e o prisma. A cena testa posições comuns e comprimidas. O log registrou 60 vértices. Confirmado no console. |
 | Decodificação PNG e WebP | Imagens CTEX sintéticas de 64 × 64 e 8 × 8 passaram pela conferência de tamanho e pixels. Confirmado no console. |
 | Canvas 2D r2 | Citro2D desenhou os dois painéis na tela superior após o botão A. A revisão r2 corrigiu o registro duplicado do renderizador Canvas e o log limpo foi confirmado no aparelho. |
-| Texturas em malhas 3D | As revisões anteriores produziram tela preta e travamento em testes no aparelho. O diagnóstico UV 3D compilou e o pacote foi verificado. O teste físico ainda está pendente. |
+| Texturas em malhas 3D | As revisões anteriores produziram tela preta e travamento em testes no aparelho. O diagnóstico UV 3D compilou e o pacote foi verificado. O quadriculado nos dois modelos e a alternância dos modos foram confirmados no New 3DS XL. |
 
-O diagnóstico UV 3D usa as malhas e o PNG sintético da cena já validada. O primeiro X usa um buffer de vértices com o shader que expõe UV, ainda com cores sólidas. O segundo X reutiliza o caminho de upload de imagem do Canvas e passa a amostrar a textura. O resultado ainda precisa ser confirmado no hardware.
+O diagnóstico UV 3D usa as malhas e o PNG sintético da cena já validada. O primeiro X usa um buffer de vértices com o shader que expõe UV, ainda com cores sólidas. O segundo X reutiliza o caminho de upload de imagem do Canvas e passa a amostrar a textura. A r2 ajusta o encerramento após o relato de travamento em Fechando software. A correção ainda precisa ser confirmada no hardware.
 
 ## Como compilar
 
@@ -27,7 +27,7 @@ git clone --depth 1 --branch 4.7.1-stable https://github.com/godotengine/godot.g
 bash tools/build-uv.sh ../godot-4.7.1-3ds
 ```
 
-O script aplica `overlay/` à árvore informada, gera o PCK de teste, compila `platform=3ds target=template_release` e monta `dist/3ds/GodotUV47/`, pronta para copiar para o SD. Defina `DEVKITPRO` se o SDK estiver em outro local e `JOBS` para ajustar o paralelismo. Edite as fontes em `overlay/` antes de repetir o build.
+O script aplica `overlay/` à árvore informada, gera o PCK de teste, compila `platform=3ds target=template_release` e monta `dist/3ds/GodotUV47r2/`, pronta para copiar para o SD. Defina `DEVKITPRO` se o SDK estiver em outro local e `JOBS` para ajustar o paralelismo. Edite as fontes em `overlay/` antes de repetir o build.
 
 ### Arquivos para manutenção
 
@@ -40,7 +40,7 @@ O script aplica `overlay/` à árvore informada, gera o PCK de teste, compila `p
 
 ## O que falta
 
-1. **Validar o diagnóstico UV 3D no console.** Registrar imagem, última linha do log e resposta aos botões antes e depois de cada X. Se o primeiro X falhar, investigar o buffer linear, o layout de atributos e o shader. Se o primeiro passar e o segundo falhar, investigar a ligação da textura e o estado de amostragem do PICA200.
+1. **Validar o encerramento da revisão r2 no console.** Testar START + SELECT e HOME > Fechar em sessões separadas. Registrar o último estágio de saída se houver travamento.
 2. **Ampliar a cobertura gráfica depois que o quadriculado funcionar.** Usar cenas próprias para validar materiais, transparência, sprite 2D sobre o mundo 3D, interface, entrada por toque, segunda tela e mudanças de cena. O Canvas validado hoje desenha retângulos e imagens na tela superior.
 3. **Medir memória, tempo de quadro e estabilidade.** Exercitar trocas de cena, reutilização de texturas, carregamentos repetidos e gravação local. Implementar e validar áudio nativo. O teste atual usa o driver de áudio Dummy.
 4. **Avaliar a compatibilidade de ponta a ponta.** Medir quais recursos o projeto-alvo precisa para mapa, interiores, diálogos, eventos, salvamento e batalhas. Priorizar uma sequência offline que percorra carregamento, interação e combate. A campanha e as missões secundárias completas continuam pendentes.

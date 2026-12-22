@@ -23,18 +23,7 @@ public:
 	void get_local_interfaces(HashMap<String, Interface_Info> *r_interfaces) const override {}
 };
 
-static aptHookCookie apt_hook_cookie;
-static void apt_hook_callback(APT_HookType hook, void* param)
-{
-	if (hook == APTHOOK_ONRESTORE || hook == APTHOOK_ONWAKEUP) {
-		
-	}
-}
-
-OS_3DS::OS_3DS(){
-
-    aptHook(&apt_hook_cookie, apt_hook_callback, this);
-}
+OS_3DS::OS_3DS() = default;
 
 void OS_3DS::initialize_core() {
     osSetSpeedupEnable(true);
@@ -158,6 +147,7 @@ void OS_3DS::run() {
         gspWaitForVBlank();
     }
     
+    printf("Exit: finalizing scene\n");
     main_loop->finalize();
     if (gpu_initialized) {
         PicaFrame::finalize();

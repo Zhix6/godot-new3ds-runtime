@@ -56,7 +56,7 @@ static void wait_for_start() {
 }
 
 int main(int argc, char *argv[]) {
-	const char *sd_pack = "sdmc:/3ds/GodotUV47/Game.pck";
+	const char *sd_pack = "sdmc:/3ds/GodotUV47r2/Game.pck";
 	const char *pack = "romfs:/Game.pck";
 	if (access(sd_pack, F_OK) == 0) {
 		pack = sd_pack;
@@ -92,8 +92,10 @@ int main(int argc, char *argv[]) {
 		os.set_exit_code(EXIT_SUCCESS);
 		os.run();
 	}
+	printf("Exit: cleaning up Godot\n");
 	Main::cleanup();
 	printf("Exit code : %d\n", os.get_exit_code());
+	gfxExit();
 	return os.get_exit_code();
 }
 
