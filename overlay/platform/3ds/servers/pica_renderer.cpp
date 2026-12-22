@@ -37,6 +37,9 @@ struct UVVertex {
 UVVertex *uv_vertices = nullptr;
 bool uv_submit_pending = false;
 bool uv_frame_confirmed = false;
+constexpr int SEQUENCE_FRAMES_PER_STAGE = 120;
+int sequence_stage = -1;
+int sequence_frames = 0;
 const Color palette[] = { Color(0.30, 0.83, 0.67), Color(1.0, 0.62, 0.29), Color(0.45, 0.59, 0.90) };
 
 struct CanvasTexture {
@@ -399,6 +402,9 @@ void PicaFrame::begin(const Color &p_clear) {
 		return;
 	}
 	frame_open = true;
+	if (sequence_stage >= 0) {
+		sequence_frames++;
+	}
 	scene_drawn = false;
 	if (uv_submit_pending) {
 		printf("UV test: previous frame finished\n");
@@ -495,5 +501,50 @@ void PicaFrame::advance_uv_probe() {
 	}
 	uv_submit_pending = false;
 	uv_frame_confirmed = false;
+}
+
+bool PicaFrame::start_probe_sequence() {
+	if (!top_display || canvas_mode || uv_probe != UVProbe::Off) {
+		return false;
+	}
+	sequence_stage = 0;
+	sequence_frames = 0;
+	printf("Sequence 1/4: solid models\n");
+	return true;
+}
+
+bool PicaFrame::step_probe_sequence() {
+	if (sequence_frames < SEQUENCE_FRAMES_PER_STAGE) {
+		return false;
+	}
+	sequence_frames = 0;
+	switch (++sequence_stage) {
+		case 1:
+			printf("Sequence 2/4: buffered models\n");
+			advance_uv_probe();
+			if (uv_probe == UVProbe::Buffered) {
+				return false;
+			}
+			break;
+		case 2:
+			printf("Sequence 3/4: textured models\n");
+			advance_uv_probe();
+			if (uv_probe == UVProbe::Textured) {
+				return false;
+			}
+			break;
+		case 3:
+			printf("Sequence 4/4: PNG and WebP panels\n");
+			enable_canvas();
+			if (canvas_mode) {
+				return false;
+			}
+			break;
+		case 4:
+			printf("Sequence: completed, testing exit\n");
+			return true;
+	}
+	printf("Sequence: stage setup failed, exiting\n");
+	return true;
 }
 

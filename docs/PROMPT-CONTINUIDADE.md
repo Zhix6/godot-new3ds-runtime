@@ -11,7 +11,7 @@ formato 4, renderizou dois modelos 3D sólidos e depois mostrou painéis
 PNG e WebP ao pressionar A. A revisão corrigida inicia sem o erro de
 registro duplicado do renderizador Canvas.
 
-O UV 3D validou o buffer e mostrou o quadriculado nos dois modelos no New 3DS XL. O usuário relatou travamento em Fechando software. Comece verificando a saída do UV 3D r2 com START + SELECT e HOME > Fechar em sessões separadas. A r2 encerra a fila da GPU sem aguardar novos VBlanks. Use a última mensagem do log para localizar qualquer bloqueio restante.
+O UV 3D validou o buffer e mostrou o quadriculado nos dois modelos no New 3DS XL. O usuário relatou travamento em Fechando software. Comece verificando a saída do UV 3D r3 com Y (quatro modos e saída automática) e HOME > Fechar em sessões separadas. A r2 encerra a fila da GPU sem aguardar novos VBlanks. Use a última mensagem do log para localizar qualquer bloqueio restante.
 
 Compile com tools/build-uv.sh. Confira o cabeçalho 3DSX, o PCK de
 formato 4 e o conteúdo do ZIP. Preserve o Canvas r2 como referência.

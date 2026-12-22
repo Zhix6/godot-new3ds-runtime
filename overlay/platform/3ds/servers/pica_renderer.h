@@ -20,4 +20,6 @@ void begin(const Color &p_clear);
 void end();
 void enable_canvas();
 void advance_uv_probe();
+bool start_probe_sequence();
+bool step_probe_sequence();
 }

@@ -81,6 +81,9 @@ void OS_3DS::run() {
     uint32_t previous_buttons = 0;
     bool canvas_button_armed = false;
     bool uv_button_armed = false;
+    bool sequence_button_armed = false;
+    bool sequence_running = false;
+    printf("Y runs all graphics tests and exits.\n");
     circlePosition previous_circle{};
     const struct {
         uint32_t mask;
@@ -102,16 +105,25 @@ void OS_3DS::run() {
             break;
         }
         const uint32_t pressed = hidKeysDown();
+        if (!(held & KEY_Y)) {
+            sequence_button_armed = true;
+        }
+        if (!sequence_running && sequence_button_armed && (pressed & KEY_Y)) {
+            sequence_running = PicaFrame::start_probe_sequence();
+        }
+        if (sequence_running && PicaFrame::step_probe_sequence()) {
+            break;
+        }
         if (!(held & KEY_A)) {
             canvas_button_armed = true;
         }
-        if (canvas_button_armed && (pressed & KEY_A)) {
+        if (!sequence_running && canvas_button_armed && (pressed & KEY_A)) {
             PicaFrame::enable_canvas();
         }
         if (!(held & KEY_X)) {
             uv_button_armed = true;
         }
-        if (uv_button_armed && (pressed & KEY_X)) {
+        if (!sequence_running && uv_button_armed && (pressed & KEY_X)) {
             PicaFrame::advance_uv_probe();
         }
         Input *input = Input::get_singleton();
