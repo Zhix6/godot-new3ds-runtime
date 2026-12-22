@@ -44,7 +44,7 @@ Na r4, pressione **Y** na abertura para executar os seis casos registrados e sai
 
 Registre cada novo diagnóstico em probe_cases no arquivo pica_renderer.cpp, com preparação, duração e verificação. O botão Y executa a lista inteira da versão compilada.
 
-A leitura do cabeçalho local de PUE 1.0.10 identificou PCK formato 4, Godot 4.7.1 e 1,35 GB. O primeiro teste do projeto no console deve registrar montagem do pacote, carregamento da cena inicial, primeiro quadro e consumo de memória, em uma build separada da suíte. O pacote do jogo permanece local.
+O alvo informado para o primeiro teste do jogo é o PUE 1.0.12. A leitura preliminar do cabeçalho de uma cópia anterior, 1.0.10, identificou PCK formato 4, Godot 4.7.1 e 1,35 GB. Confirme o cabeçalho da 1.0.12 antes de testar no console. O teste deve registrar montagem do pacote, cena inicial, primeiro quadro e memória em uma build separada da suíte. O pacote do jogo permanece local.
 
 ## O que falta
 

@@ -19,7 +19,7 @@ Registre as diferenças entre compilação, teste no PC e teste físico.
 Entregue os controles, o resultado esperado e o log que deve ser
 capturado se houver falha.
 
-No próximo teste, abra o PCK local do PUE em uma build separada da
+No próximo teste, abra o PCK local do PUE 1.0.12 em uma build separada da
 suíte. Registre montagem, cena inicial, primeiro quadro e memória.
 Use cenas originais para isolar incompatibilidades de materiais,
 sprites, interface, toque, segunda tela, áudio e desempenho. A meta
