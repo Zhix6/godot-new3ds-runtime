@@ -4,12 +4,12 @@ Runtime experimental do Godot para executar projetos diretamente no New Nintendo
 
 - [Estado do projeto, compilação e próximos passos](docs/PROJETO.md)
 - [Prompt para continuar o desenvolvimento](docs/PROMPT-CONTINUIDADE.md)
-- [Builds para o cartão SD](https://github.com/Zhix6/godot-new3ds-runtime/releases/tag/testes-3ds-v0.1.2)
+- [Builds para o cartão SD](https://github.com/Zhix6/godot-new3ds-runtime/releases/tag/testes-3ds-v0.1.3)
 
 ## Testar no console
 
 1. Comece pelo **Canvas 2D r2**, validado no New 3DS XL. Extraia o ZIP na raiz do cartão SD e abra **Godot 4.7.1 Canvas r2** no Homebrew Launcher. O cubo e o prisma aparecem na inicialização. Pressione **A** para ver o PNG quadriculado e o WebP.
-2. Para repetir o teste de texturas 3D e validar a saída, extraia o ZIP **UV 3D r3** na raiz do SD e abra **Godot 4.7.1 UV 3D r3**. Pressione **Y** na abertura para rodar os quatro modos e testar a saída automaticamente. Para rodar manualmente, pressione **X** uma vez para testar o buffer com cores sólidas. Espere `UV test: previous frame finished` e pressione **X** outra vez para ativar a textura. Registre a imagem e a última linha na tela inferior se o console travar.
+2. Para repetir o teste de texturas 3D e validar a saída, extraia o ZIP **UV 3D r4** na raiz do SD e abra **Godot 4.7.1 UV 3D r4**. Pressione **Y** na abertura para rodar todos os testes registrados e iniciar a saída automaticamente. Consulte o relatório no SD em `3ds/GodotUV47r4/test-results.log`. Para rodar manualmente, pressione **X** uma vez para testar o buffer com cores sólidas. Espere `UV test: previous frame finished` e pressione **X** outra vez para ativar a textura. Registre a imagem e a última linha na tela inferior se o console travar.
 3. Teste a saída com **START + SELECT**. Abra novamente e teste **HOME > Fechar**.
 
 As duas builds ficam em pastas próprias em `3ds/`. O código em `overlay/` corresponde ao teste UV 3D. O runtime incorpora a mesma cena de diagnóstico distribuída no `Game.pck` dos ZIPs.

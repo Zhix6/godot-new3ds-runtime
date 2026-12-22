@@ -47,6 +47,7 @@ void OS_3DS::initialize_core() {
 }   
 
 void OS_3DS::finalize() {
+    PicaFrame::probe_log("EXIT engine finalized; releasing platform services");
     psExit();
     romfsExit();
     archiveUnmountAll();
@@ -78,6 +79,7 @@ void OS_3DS::run() {
     }
 
     main_loop->initialize();
+    PicaFrame::probe_log("SESSION Godot 4.7.1 UV 3D r4");
     uint32_t previous_buttons = 0;
     bool canvas_button_armed = false;
     bool uv_button_armed = false;
@@ -102,6 +104,7 @@ void OS_3DS::run() {
         const uint32_t held = hidKeysHeld();
         constexpr uint32_t exit_keys = KEY_START | KEY_SELECT;
         if ((held & exit_keys) == exit_keys) {
+            PicaFrame::probe_log("EXIT requested by START + SELECT");
             break;
         }
         const uint32_t pressed = hidKeysDown();
@@ -159,7 +162,7 @@ void OS_3DS::run() {
         gspWaitForVBlank();
     }
     
-    printf("Exit: finalizing scene\n");
+    PicaFrame::probe_log("EXIT loop ended; finalizing scene");
     main_loop->finalize();
     if (gpu_initialized) {
         PicaFrame::finalize();

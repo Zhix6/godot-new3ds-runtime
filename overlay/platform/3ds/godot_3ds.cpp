@@ -3,6 +3,7 @@
 #include "core/version.h"
 #include "os_3ds.h"
 #include "platform_config.h"
+#include "servers/pica_renderer.h"
 #include "servers/display/display_server.h"
 #include <sys/resource.h>
 #include <filesystem>
@@ -56,7 +57,7 @@ static void wait_for_start() {
 }
 
 int main(int argc, char *argv[]) {
-	const char *sd_pack = "sdmc:/3ds/GodotUV47r3/Game.pck";
+	const char *sd_pack = "sdmc:/3ds/GodotUV47r4/Game.pck";
 	const char *pack = "romfs:/Game.pck";
 	if (access(sd_pack, F_OK) == 0) {
 		pack = sd_pack;
@@ -92,7 +93,7 @@ int main(int argc, char *argv[]) {
 		os.set_exit_code(EXIT_SUCCESS);
 		os.run();
 	}
-	printf("Exit: cleaning up Godot\n");
+	PicaFrame::probe_log("EXIT cleaning up Godot");
 	Main::cleanup();
 	printf("Exit code : %d\n", os.get_exit_code());
 	gfxExit();

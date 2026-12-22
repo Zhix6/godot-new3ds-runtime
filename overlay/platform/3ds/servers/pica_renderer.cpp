@@ -40,6 +40,9 @@ bool uv_frame_confirmed = false;
 constexpr int SEQUENCE_FRAMES_PER_STAGE = 120;
 int sequence_stage = -1;
 int sequence_frames = 0;
+int sequence_passed = 0;
+unsigned canvas_probe_textures = 0;
+bool solid_submitted = false;
 const Color palette[] = { Color(0.30, 0.83, 0.67), Color(1.0, 0.62, 0.29), Color(0.45, 0.59, 0.90) };
 
 struct CanvasTexture {
@@ -286,6 +289,7 @@ public:
 			}
 		}
 		if (remaining != VERTEX_LIMIT && !reported_first_mesh) {
+			solid_submitted = true;
 			printf("PICA200: submitted %d vertices\n", VERTEX_LIMIT - remaining);
 			reported_first_mesh = true;
 		}
@@ -321,9 +325,16 @@ public:
 					C2D_DrawParams params = {};
 					params.pos = { box.position.x, box.position.y, box.size.x, box.size.y };
 					params.depth = 0.5f;
-					if (C2D_DrawImage({ &slot->texture, &slot->region }, &params, &tint) && !canvas_reported) {
-						printf("Canvas 2D: texture drawn\n");
-						canvas_reported = true;
+					if (C2D_DrawImage({ &slot->texture, &slot->region }, &params, &tint)) {
+						if (slot->region.width == 64 && slot->region.height == 64) {
+							canvas_probe_textures |= 1;
+						} else if (slot->region.width == 8 && slot->region.height == 8) {
+							canvas_probe_textures |= 2;
+						}
+						if (!canvas_reported) {
+							printf("Canvas 2D: texture drawn\n");
+							canvas_reported = true;
+						}
 					}
 				} else if (!rect.texture.is_valid()) {
 					C2D_DrawRectSolid(box.position.x, box.position.y, 0.5f, box.size.x, box.size.y, tint_color);
@@ -360,7 +371,7 @@ bool PicaFrame::initialize() {
 
 void PicaFrame::finalize() {
 	// Drain the command queue without waiting for new VBlanks during APT exit.
-	printf("Exit: draining GPU queue\n");
+	probe_log("EXIT draining GPU queue");
 	C3D_Fini();
 	top_display = nullptr; // Citro3D owns and deletes its render targets.
 	if (uv_vertices) {
@@ -394,7 +405,7 @@ void PicaFrame::finalize() {
 		DVLB_Free(vertex_shader);
 		vertex_shader = nullptr;
 	}
-	printf("Exit: GPU released\n");
+	probe_log("EXIT GPU released");
 }
 
 void PicaFrame::begin(const Color &p_clear) {
@@ -503,48 +514,95 @@ void PicaFrame::advance_uv_probe() {
 	uv_frame_confirmed = false;
 }
 
+namespace {
+bool check_codec(const char *p_path, int p_side, int p_corner, const Color &p_expected) {
+	Ref<Texture2D> texture = ResourceLoader::load(p_path);
+	Ref<Image> image = texture.is_valid() ? texture->get_image() : Ref<Image>();
+	return image.is_valid() && image->get_size() == Vector2i(p_side, p_side) &&
+			image->get_pixel(2, 2).to_rgba32() == 0xEB5241FF &&
+			image->get_pixel(p_corner, p_corner).to_rgba32() == p_expected.to_rgba32();
+}
+
+struct ProbeCase {
+	const char *name;
+	int frames;
+	bool (*prepare)();
+	bool (*verify)();
+};
+
+const ProbeCase probe_cases[] = {
+	{ "PCK startup and solid meshes", SEQUENCE_FRAMES_PER_STAGE, nullptr, [] { return solid_submitted; } },
+	{ "PNG CTEX size and pixels", 0, nullptr, [] { return check_codec("res://png-test.ctex", 64, 37, Color::hex(0x44D577FF)); } },
+	{ "WebP CTEX size and pixels", 0, nullptr, [] { return check_codec("res://webp-test.ctex", 8, 6, Color::hex(0x379DE7FF)); } },
+	{ "Buffered 3D submission", SEQUENCE_FRAMES_PER_STAGE, [] {
+		PicaFrame::advance_uv_probe();
+		return uv_probe == UVProbe::Buffered;
+	}, [] { return uv_frame_confirmed; } },
+	{ "Textured 3D submission", SEQUENCE_FRAMES_PER_STAGE, [] {
+		if (uv_probe != UVProbe::Buffered) {
+			return false;
+		}
+		PicaFrame::advance_uv_probe();
+		return uv_probe == UVProbe::Textured;
+	}, [] { return uv_frame_confirmed; } },
+	{ "Canvas PNG and WebP submission", SEQUENCE_FRAMES_PER_STAGE, [] {
+		PicaFrame::enable_canvas();
+		return canvas_mode;
+	}, [] { return canvas_probe_textures == 3; } },
+};
+constexpr int PROBE_COUNT = sizeof(probe_cases) / sizeof(probe_cases[0]);
+bool probe_prepared = false;
+}
+
+void PicaFrame::probe_log(const char *p_message) {
+	printf("%s\n", p_message);
+	FILE *file = fopen("sdmc:/3ds/GodotUV47r4/test-results.log", "a");
+	if (!file) {
+		printf("Could not open test-results.log\n");
+		return;
+	}
+	const bool written = fprintf(file, "%s\n", p_message) >= 0;
+	if (fclose(file) != 0 || !written) {
+		printf("Could not save test-results.log\n");
+	}
+}
+
 bool PicaFrame::start_probe_sequence() {
 	if (!top_display || canvas_mode || uv_probe != UVProbe::Off) {
 		return false;
 	}
 	sequence_stage = 0;
 	sequence_frames = 0;
-	printf("Sequence 1/4: solid models\n");
+	sequence_passed = 0;
+	probe_prepared = false;
+	probe_log("SUITE START (GPU submission; visual check on screen)");
 	return true;
 }
 
 bool PicaFrame::step_probe_sequence() {
-	if (sequence_frames < SEQUENCE_FRAMES_PER_STAGE) {
-		return false;
+	char line[160];
+	while (sequence_stage < PROBE_COUNT) {
+		const ProbeCase &test = probe_cases[sequence_stage];
+		bool setup_ok = true;
+		if (!probe_prepared) {
+			snprintf(line, sizeof(line), "START %s", test.name);
+			probe_log(line);
+			setup_ok = !test.prepare || test.prepare();
+			probe_prepared = true;
+			sequence_frames = 0;
+		}
+		if (setup_ok && sequence_frames < test.frames) {
+			return false;
+		}
+		const bool passed = setup_ok && test.verify();
+		sequence_passed += passed;
+		snprintf(line, sizeof(line), "%s %s", passed ? "PASS" : setup_ok ? "FAIL" : "FAIL setup:", test.name);
+		probe_log(line);
+		sequence_stage++;
+		probe_prepared = false;
 	}
-	sequence_frames = 0;
-	switch (++sequence_stage) {
-		case 1:
-			printf("Sequence 2/4: buffered models\n");
-			advance_uv_probe();
-			if (uv_probe == UVProbe::Buffered) {
-				return false;
-			}
-			break;
-		case 2:
-			printf("Sequence 3/4: textured models\n");
-			advance_uv_probe();
-			if (uv_probe == UVProbe::Textured) {
-				return false;
-			}
-			break;
-		case 3:
-			printf("Sequence 4/4: PNG and WebP panels\n");
-			enable_canvas();
-			if (canvas_mode) {
-				return false;
-			}
-			break;
-		case 4:
-			printf("Sequence: completed, testing exit\n");
-			return true;
-	}
-	printf("Sequence: stage setup failed, exiting\n");
+	snprintf(line, sizeof(line), "SUITE COMPLETE %d/%d; exit pending", sequence_passed, PROBE_COUNT);
+	probe_log(line);
 	return true;
 }
 

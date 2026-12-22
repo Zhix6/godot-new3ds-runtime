@@ -25,16 +25,16 @@ mkdir -p platform/3ds/romfs
 python3 platform/3ds/smoke/make_pack.py platform/3ds/romfs/Game.pck --format 4
 scons platform=3ds target=template_release "devkitpro=$DEVKITPRO" -j"${JOBS:-8}"
 
-dist="$project/dist/3ds/GodotUV47r3"
+dist="$project/dist/3ds/GodotUV47r4"
 mkdir -p "$dist"
-smdhtool --create "Godot 4.7.1 UV 3D r3" "Teste de texturas 3D" "Godot contributors" \
-    platform/3ds/icon.png "$dist/GodotUV47r3.smdh"
-3dsxtool --romfs=platform/3ds/romfs "--smdh=$dist/GodotUV47r3.smdh" \
-    bin/godot.3ds.template_release.arm32.elf "$dist/GodotUV47r3.3dsx"
+smdhtool --create "Godot 4.7.1 UV 3D r4" "Teste de texturas 3D" "Godot contributors" \
+    platform/3ds/icon.png "$dist/GodotUV47r4.smdh"
+3dsxtool --romfs=platform/3ds/romfs "--smdh=$dist/GodotUV47r4.smdh" \
+    bin/godot.3ds.template_release.arm32.elf "$dist/GodotUV47r4.3dsx"
 cp platform/3ds/romfs/Game.pck "$dist/"
-if [[ "$(head -c 4 "$dist/GodotUV47r3.3dsx")" != "3DSX" ]]; then
+if [[ "$(head -c 4 "$dist/GodotUV47r4.3dsx")" != "3DSX" ]]; then
     echo "Formato 3DSX inválido." >&2
     exit 1
 fi
-rm -- "$dist/GodotUV47r3.smdh"
+rm -- "$dist/GodotUV47r4.smdh"
 printf 'Arquivos prontos em %s\n' "$dist"

@@ -22,4 +22,5 @@ void enable_canvas();
 void advance_uv_probe();
 bool start_probe_sequence();
 bool step_probe_sequence();
+void probe_log(const char *p_message);
 }
