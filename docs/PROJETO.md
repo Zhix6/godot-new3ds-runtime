@@ -48,6 +48,8 @@ O manifesto local do PUE indica versão 1.0.12. O cabeçalho do pacote ao lado d
 
 ## O que falta
 
+O relatório da r4 no New 3DS XL registrou **6 de 6** casos aprovados. Na saída automática, o log confirmou a liberação da GPU e a finalização do motor antes da liberação dos serviços da plataforma. O retorno ao Homebrew Launcher e a saída pelo menu HOME não foram observados pelo relatório.
+
 1. **Validar o encerramento da revisão r4 no console.** Rodar a sequência com Y e testar HOME > Fechar em uma segunda sessão. Registrar o último estágio de saída se houver travamento.
 2. **Ampliar a cobertura gráfica depois que o quadriculado funcionar.** Usar cenas próprias para validar materiais, transparência, sprite 2D sobre o mundo 3D, interface, entrada por toque, segunda tela e mudanças de cena. O Canvas validado hoje desenha retângulos e imagens na tela superior.
 3. **Medir memória, tempo de quadro e estabilidade.** Exercitar trocas de cena, reutilização de texturas, carregamentos repetidos e gravação local. Implementar e validar áudio nativo. O teste atual usa o driver de áudio Dummy.
