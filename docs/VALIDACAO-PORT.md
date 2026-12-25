@@ -30,4 +30,6 @@ O primeiro quadro enviado pode ser apenas a limpeza da tela. A confirmação de 
 
 No segundo teste com o PCK completo, o log chegou a `GAME header accepted; entering Godot setup`. O endereço da exceção apontou para uma instrução que empilha registradores em `memcpy`, chamado por `compile_regex` do PCRE2. O SP estava em `0x07FFFFF8` e a escrita falhou em `0x07FFFFE8`. O runtime passa a solicitar 1 MiB de pilha para a thread principal, em vez de 32 KiB. O log registra a região de memória do stack para verificar o ajuste no hardware.
 
+O teste seguinte registrou a pilha de 1 MiB. O dump mostrou uma alocação de 68 bytes que falhou em `Dictionary::Dictionary` durante `fill_default_theme`, chamado por `ThemeDB::initialize_theme` em `Main::setup2`. Ao relatar o erro, o Godot tentou alocar um `ScriptBacktrace` e falhou ao construir o objeto. O novo build reserva 16 MiB de heap linear e deixa a libctru atribuir o restante ao heap da aplicação. O log de abertura registra os dois tamanhos. A capacidade gráfica com essa divisão e o carregamento do jogo ainda precisam ser testados no console.
+
 O teste seguinte deve medir navegação, interiores, transições e batalhas no console, com identificação de cena e p95 de tempo de quadro. Validar também a saída pelo menu HOME, dado o travamento relatado anteriormente.

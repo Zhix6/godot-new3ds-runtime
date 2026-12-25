@@ -14,6 +14,19 @@
 // PCRE2 can exhaust 32 KiB while compiling a regex on the main thread.
 u32 __stacksize__ = 1024 * 1024;
 
+// libctru gives the remaining budget to the application heap. Keep a
+// separate linear heap for Citro3D commands, textures, and vertex buffers.
+u32 __ctru_linear_heap_size = 16 * 1024 * 1024;
+
+static void log_heap_budget() {
+	char message[144];
+	snprintf(message, sizeof(message), "GAME heap application=%lu linear=%lu linear_free=%lu",
+			static_cast<unsigned long>(envGetHeapSize()),
+			static_cast<unsigned long>(envGetLinearHeapSize()),
+			static_cast<unsigned long>(linearSpaceFree()));
+	PicaFrame::probe_log(message);
+}
+
 static void log_main_stack() {
 	MemInfo memory{};
 	PageInfo page{};
@@ -80,8 +93,9 @@ int main(int argc, char *argv[]) {
 	const char *sd_pack = game_probe ? "sdmc:/3ds/GodotPUE47/Game.pck" : "sdmc:/3ds/GodotUV47r4/Game.pck";
 	if (game_probe) {
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1, 1 MiB main stack)");
+		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1, 16 MiB linear heap)");
 		log_main_stack();
+		log_heap_budget();
 	}
 	const char *pack = "romfs:/Game.pck";
 	if (game_probe || access(sd_pack, F_OK) == 0) {
