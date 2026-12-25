@@ -1,0 +1,11 @@
+--- a/core/io/logger.cpp
++++ b/core/io/logger.cpp
+@@ -165,5 +165,7 @@
+ 	}
+ 
+ 	file = FileAccess::open(base_path, FileAccess::WRITE);
+-	file->detach_from_objectdb(); // Note: This FileAccess instance will exist longer than ObjectDB, therefore can't be registered in ObjectDB.
++	if (file.is_valid()) {
++		file->detach_from_objectdb(); // The logger can outlive ObjectDB.
++	}
+ }

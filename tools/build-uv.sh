@@ -21,6 +21,10 @@ export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 export PATH="$DEVKITPRO/tools/bin:$PATH"
 cp -R "$project/overlay/." "$engine/"
 cd "$engine"
+logger_patch="$project/tools/godot-file-logger.patch"
+if ! git apply --reverse --check "$logger_patch" 2>/dev/null; then
+    git apply "$logger_patch"
+fi
 mkdir -p platform/3ds/romfs
 python3 platform/3ds/smoke/make_pack.py platform/3ds/romfs/Game.pck --format 4
 scons platform=3ds target=template_release "devkitpro=$DEVKITPRO" -j"${JOBS:-8}"
