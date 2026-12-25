@@ -1,0 +1,5 @@
+scene,phase,work_ms,total_ms,frame_ms
+synthetic,synthetic,12,16.7,16.7
+synthetic,synthetic,21,33.3,33.3
+synthetic,synthetic,30,34,34
+synthetic,synthetic,15,33.3,33.3

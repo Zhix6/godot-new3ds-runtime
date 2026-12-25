@@ -12,6 +12,7 @@
 #include "filesystem/dir_access_3ds.h"
 #include "servers/display/display_server_3ds.h"
 #include "servers/pica_renderer.h"
+#include "frame_trace.h"
 #include <time.h>
 
 class IP3DSOffline final : public IP {
@@ -85,6 +86,7 @@ void OS_3DS::run() {
     bool uv_button_armed = false;
     bool sequence_button_armed = false;
     bool sequence_running = false;
+    FrameTrace frame_trace;
     printf("Y runs all graphics tests and exits.\n");
     circlePosition previous_circle{};
     const struct {
@@ -113,6 +115,9 @@ void OS_3DS::run() {
         }
         if (!sequence_running && sequence_button_armed && (pressed & KEY_Y)) {
             sequence_running = PicaFrame::start_probe_sequence();
+            if (sequence_running) {
+                frame_trace.start("sdmc:/3ds/GodotUV47r4/frame-times.csv");
+            }
         }
         if (sequence_running && PicaFrame::step_probe_sequence()) {
             break;
@@ -153,9 +158,11 @@ void OS_3DS::run() {
         previous_circle = circle;
         DisplayServer::get_singleton()->process_events();
         const Color clear = GLOBAL_GET("rendering/environment/defaults/default_clear_color");
+        const uint64_t frame_start = get_ticks_usec();
         PicaFrame::begin(clear);
         const bool quit = Main::iteration();
         PicaFrame::end();
+        frame_trace.record(frame_start, get_ticks_usec());
         if (quit) {
             break;
         }
