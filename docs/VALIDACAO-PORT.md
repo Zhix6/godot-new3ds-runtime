@@ -20,6 +20,12 @@ python tools/diagnose-frames.py frame-times.csv --pocketport /caminho/pocketport
 
 ## Limites e próximos testes
 
-A compilação e os testes locais não confirmam funcionamento no console. A suíte gráfica não executa a campanha completa. O trace atual agrega a suíte sob um único nome de cena e mede tempo de parede do lado da CPU, incluindo esperas. O custo da escrita pode aparecer nos intervalos. Ainda faltam marcadores por cena e medições da GPU. Não há resultado de 30 FPS confirmado para a campanha.
+A suíte gráfica mede separadamente as etapas que desenham quadros. O relatório exclui intervalos que atravessam duas etapas. PNG e WebP também têm verificações sem quadros, registradas no log da suíte. O CSV mede tempo de parede do lado da CPU, incluindo esperas e possíveis efeitos da escrita no cartão. Ainda faltam medições de GPU e de desempenho na campanha.
+
+## Inicialização do jogo
+
+Ao abrir `GodotPUE47.3dsx`, o runtime procura o pacote local em `sdmc:/3ds/GodotPUE47/Game.pck`. Use o PCK da sua instalação. O log `boot-results.log` na mesma pasta registra a validação do cabeçalho, a configuração da engine, a inicialização do loop e o retorno do primeiro quadro enviado à GPU. Os botões A, X e Y seguem para o jogo sem acionar a suíte. START + SELECT encerra.
+
+O primeiro quadro enviado pode ser apenas a limpeza da tela. A confirmação de que o menu ou o mapa do jogo apareceu exige observação no console. Este build mantém o driver de áudio Dummy e o renderizador experimental.
 
 O teste seguinte deve medir navegação, interiores, transições e batalhas no console, com identificação de cena e p95 de tempo de quadro. Validar também a saída pelo menu HOME, dado o travamento relatado anteriormente.

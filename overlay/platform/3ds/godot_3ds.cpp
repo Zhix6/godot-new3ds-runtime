@@ -57,14 +57,23 @@ static void wait_for_start() {
 }
 
 int main(int argc, char *argv[]) {
-	const char *sd_pack = "sdmc:/3ds/GodotUV47r4/Game.pck";
+	const std::filesystem::path executable(argv[0]);
+	const bool game_probe = executable.stem() == "GodotPUE47";
+	const char *sd_pack = game_probe ? "sdmc:/3ds/GodotPUE47/Game.pck" : "sdmc:/3ds/GodotUV47r4/Game.pck";
+	if (game_probe) {
+		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
+		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1)");
+	}
 	const char *pack = "romfs:/Game.pck";
-	if (access(sd_pack, F_OK) == 0) {
+	if (game_probe || access(sd_pack, F_OK) == 0) {
 		pack = sd_pack;
 		char message[160];
 		if (!check_pack(pack, message, sizeof(message))) {
 			gfxInitDefault();
 			consoleInit(GFX_BOTTOM, nullptr);
+			if (game_probe) {
+				PicaFrame::probe_log(message);
+			}
 			printf("%s\nPress START to close.\n", message);
 			wait_for_start();
 			gfxExit();
@@ -73,12 +82,20 @@ int main(int argc, char *argv[]) {
 	}
 	OS_3DS os;
 	setlocale(LC_CTYPE, "");
-	std::string without_filename = std::filesystem::path(argv[0]).remove_filename();
+	std::string without_filename = executable.parent_path();
 	chdir(without_filename.c_str());
 	const char *path[] = { "--display-driver", "3ds",
 		"--rendering-method", "3ds", "--rendering-driver", "3ds", "--audio-driver", "Dummy", "--render-thread", "safe" };
+	if (game_probe) {
+		PicaFrame::probe_log("GAME header accepted; entering Godot setup");
+	}
 	Error err = Main::setup(argv[0], sizeof(path) / sizeof(path[0]), (char **)path, true, pack);
 	if (err != OK) {
+		if (game_probe) {
+			char message[96];
+			snprintf(message, sizeof(message), "GAME Godot setup failed, code %d", int(err));
+			PicaFrame::probe_log(message);
+		}
 		printf("The error of setup was %i\n", err);
 		if (err == ERR_HELP) { // Returned by --help and --version, so success.
 			return 0;
@@ -88,10 +105,18 @@ int main(int argc, char *argv[]) {
 		return err;
 	}
 	printf("PCK loaded: %s\n", pack);
+	if (game_probe) {
+		PicaFrame::probe_log("GAME package mounted; entering Main::start");
+	}
 	if (Main::start() == EXIT_SUCCESS) {
-		
+		if (game_probe) {
+			PicaFrame::probe_log("GAME Main::start returned successfully");
+		}
 		os.set_exit_code(EXIT_SUCCESS);
-		os.run();
+		os.run(game_probe);
+	} else if (game_probe) {
+		PicaFrame::probe_log("GAME Main::start failed");
+		os.set_exit_code(EXIT_FAILURE);
 	}
 	PicaFrame::probe_log("EXIT cleaning up Godot");
 	Main::cleanup();

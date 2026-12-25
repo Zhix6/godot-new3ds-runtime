@@ -16,6 +16,7 @@
 
 namespace {
 C3D_RenderTarget *top_display = nullptr;
+const char *probe_log_path = "sdmc:/3ds/GodotUV47r4/test-results.log";
 DVLB_s *vertex_shader = nullptr;
 shaderProgram_s program;
 bool frame_open = false;
@@ -408,9 +409,9 @@ void PicaFrame::finalize() {
 	probe_log("EXIT GPU released");
 }
 
-void PicaFrame::begin(const Color &p_clear) {
+bool PicaFrame::begin(const Color &p_clear) {
 	if (!top_display || !C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
-		return;
+		return false;
 	}
 	frame_open = true;
 	if (sequence_stage >= 0) {
@@ -428,7 +429,7 @@ void PicaFrame::begin(const Color &p_clear) {
 		C2D_Prepare();
 		C2D_SetTintMode(C2D_TintMult);
 		C2D_SceneBegin(top_display);
-		return;
+		return true;
 	}
 	C3D_FrameDrawOn(top_display);
 	C3D_BindProgram(uv_probe == UVProbe::Off ? &program : &uv_program);
@@ -456,6 +457,7 @@ void PicaFrame::begin(const Color &p_clear) {
 		C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
 		C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
 	}
+	return true;
 }
 
 void PicaFrame::end() {
@@ -554,9 +556,17 @@ constexpr int PROBE_COUNT = sizeof(probe_cases) / sizeof(probe_cases[0]);
 bool probe_prepared = false;
 }
 
+const char *PicaFrame::probe_stage_name() {
+    return sequence_stage >= 0 && sequence_stage < PROBE_COUNT ? probe_cases[sequence_stage].name : nullptr;
+}
+
+void PicaFrame::set_probe_log_path(const char *p_path) {
+	probe_log_path = p_path;
+}
+
 void PicaFrame::probe_log(const char *p_message) {
 	printf("%s\n", p_message);
-	FILE *file = fopen("sdmc:/3ds/GodotUV47r4/test-results.log", "a");
+	FILE *file = fopen(probe_log_path, "a");
 	if (!file) {
 		printf("Could not open test-results.log\n");
 		return;

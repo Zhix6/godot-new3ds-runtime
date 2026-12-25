@@ -67,7 +67,7 @@ void OS_3DS::initialize_joypads() {
     Input::get_singleton()->joy_connection_changed(0, true, "Nintendo 3DS");
 }
 
-void OS_3DS::run() {
+void OS_3DS::run(bool p_game_probe) {
 
     if (!main_loop)
     {
@@ -79,15 +79,23 @@ void OS_3DS::run() {
         printf("Could not create the PICA200 render target.\n");
     }
 
+    if (p_game_probe) {
+        PicaFrame::probe_log(gpu_initialized ? "GAME GPU initialized; initializing main loop" : "GAME GPU failed; initializing main loop");
+    }
     main_loop->initialize();
-    PicaFrame::probe_log("SESSION Godot 4.7.1 UV 3D r4");
+    PicaFrame::probe_log(p_game_probe ? "GAME main loop initialized" : "SESSION Godot 4.7.1 UV 3D r4");
+    bool first_iteration = true;
+    bool first_frame_submitted = false;
+    bool first_frame_logged = false;
     uint32_t previous_buttons = 0;
     bool canvas_button_armed = false;
     bool uv_button_armed = false;
     bool sequence_button_armed = false;
     bool sequence_running = false;
     FrameTrace frame_trace;
-    printf("Y runs all graphics tests and exits.\n");
+    if (!p_game_probe) {
+        printf("Y runs all graphics tests and exits.\n");
+    }
     circlePosition previous_circle{};
     const struct {
         uint32_t mask;
@@ -113,7 +121,7 @@ void OS_3DS::run() {
         if (!(held & KEY_Y)) {
             sequence_button_armed = true;
         }
-        if (!sequence_running && sequence_button_armed && (pressed & KEY_Y)) {
+        if (!p_game_probe && !sequence_running && sequence_button_armed && (pressed & KEY_Y)) {
             sequence_running = PicaFrame::start_probe_sequence();
             if (sequence_running) {
                 frame_trace.start("sdmc:/3ds/GodotUV47r4/frame-times.csv");
@@ -125,13 +133,13 @@ void OS_3DS::run() {
         if (!(held & KEY_A)) {
             canvas_button_armed = true;
         }
-        if (!sequence_running && canvas_button_armed && (pressed & KEY_A)) {
+        if (!p_game_probe && !sequence_running && canvas_button_armed && (pressed & KEY_A)) {
             PicaFrame::enable_canvas();
         }
         if (!(held & KEY_X)) {
             uv_button_armed = true;
         }
-        if (!sequence_running && uv_button_armed && (pressed & KEY_X)) {
+        if (!p_game_probe && !sequence_running && uv_button_armed && (pressed & KEY_X)) {
             PicaFrame::advance_uv_probe();
         }
         Input *input = Input::get_singleton();
@@ -159,10 +167,27 @@ void OS_3DS::run() {
         DisplayServer::get_singleton()->process_events();
         const Color clear = GLOBAL_GET("rendering/environment/defaults/default_clear_color");
         const uint64_t frame_start = get_ticks_usec();
-        PicaFrame::begin(clear);
+        const bool frame_started = PicaFrame::begin(clear);
+        if (p_game_probe && frame_started && first_frame_submitted && !first_frame_logged) {
+            char line[120];
+            snprintf(line, sizeof(line), "GAME first GPU frame completed; free app RAM: %llu bytes",
+                    static_cast<unsigned long long>(get_free_static_memory()));
+            PicaFrame::probe_log(line);
+            first_frame_logged = true;
+        }
+        if (p_game_probe && first_iteration) {
+            PicaFrame::probe_log("GAME entering first engine iteration");
+        }
         const bool quit = Main::iteration();
         PicaFrame::end();
-        frame_trace.record(frame_start, get_ticks_usec());
+        if (sequence_running) {
+            frame_trace.record(PicaFrame::probe_stage_name(), frame_start, get_ticks_usec());
+        }
+        if (p_game_probe && first_iteration) {
+            PicaFrame::probe_log("GAME first engine iteration returned");
+            first_iteration = false;
+        }
+        first_frame_submitted |= frame_started;
         if (quit) {
             break;
         }

@@ -3,9 +3,10 @@
 #include <cstdio>
 #include <cstdint>
 
-// Buffered CPU-side frame timing. GPU execution time is measured separately.
+// Buffered CPU-side frame timing. Stage names point to static probe case names.
 class FrameTrace {
 	struct Sample {
+		const char *stage;
 		uint64_t work_us;
 		uint64_t total_us;
 	};
@@ -13,6 +14,7 @@ class FrameTrace {
 	unsigned count = 0;
 	uint64_t previous_start = 0;
 	uint64_t previous_work = 0;
+	const char *previous_stage = nullptr;
 	FILE *file = nullptr;
 
 public:
@@ -27,18 +29,19 @@ public:
 		}
 	}
 
-	void record(uint64_t p_start, uint64_t p_end) {
-		if (!file) {
+	void record(const char *p_stage, uint64_t p_start, uint64_t p_end) {
+		if (!file || !p_stage) {
 			return;
 		}
-		if (previous_start && p_start > previous_start && p_end >= p_start) {
-			samples[count++] = { previous_work, p_start - previous_start };
+		if (previous_stage == p_stage && p_start > previous_start && p_end >= p_start) {
+			samples[count++] = { p_stage, previous_work, p_start - previous_start };
 			if (count == 120) {
 				flush();
 			}
 		}
 		previous_start = p_start;
 		previous_work = p_end - p_start;
+		previous_stage = p_stage;
 	}
 
 	void flush() {
@@ -48,7 +51,7 @@ public:
 		for (unsigned i = 0; i < count; i++) {
 			const double work = samples[i].work_us / 1000.0;
 			const double total = samples[i].total_us / 1000.0;
-			fprintf(file, "suite,suite,%.3f,%.3f,%.3f\n", work, total, total);
+			fprintf(file, "%s,%s,%.3f,%.3f,%.3f\n", samples[i].stage, samples[i].stage, work, total, total);
 		}
 		count = 0;
 		fflush(file);

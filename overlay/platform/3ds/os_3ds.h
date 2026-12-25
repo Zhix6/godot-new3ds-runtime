@@ -7,7 +7,7 @@
 class OS_3DS : public OS {
     public:
         OS_3DS();
-        void run();
+        void run(bool p_game_probe);
         void initialize() override;
         void initialize_core();
 	    void initialize_joypads() override;
