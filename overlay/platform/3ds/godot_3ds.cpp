@@ -11,7 +11,25 @@
 #include <cstring>
 #include <unistd.h>
 
-int __stacksize__ = STACKSIZE * 8;
+// PCRE2 can exhaust 32 KiB while compiling a regex on the main thread.
+u32 __stacksize__ = 1024 * 1024;
+
+static void log_main_stack() {
+	MemInfo memory{};
+	PageInfo page{};
+	char message[144];
+	const u32 address = reinterpret_cast<uintptr_t>(&memory);
+	const Result result = svcQueryMemory(&memory, &page, address);
+	if (R_SUCCEEDED(result)) {
+		snprintf(message, sizeof(message), "GAME main stack requested=%lu mapped=%lu local=%08lx",
+				static_cast<unsigned long>(__stacksize__), static_cast<unsigned long>(memory.size),
+				static_cast<unsigned long>(address));
+	} else {
+		snprintf(message, sizeof(message), "GAME main stack query failed (%08lx)",
+				static_cast<unsigned long>(static_cast<u32>(result)));
+	}
+	PicaFrame::probe_log(message);
+}
 
 // Probe only the unencrypted outer header. Godot still validates and loads the pack.
 static bool check_pack(const char *path, char *message, size_t capacity) {
@@ -62,7 +80,8 @@ int main(int argc, char *argv[]) {
 	const char *sd_pack = game_probe ? "sdmc:/3ds/GodotPUE47/Game.pck" : "sdmc:/3ds/GodotUV47r4/Game.pck";
 	if (game_probe) {
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1)");
+		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1, 1 MiB main stack)");
+		log_main_stack();
 	}
 	const char *pack = "romfs:/Game.pck";
 	if (game_probe || access(sd_pack, F_OK) == 0) {

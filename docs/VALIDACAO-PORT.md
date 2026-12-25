@@ -28,4 +28,6 @@ Ao abrir `GodotPUE47.3dsx`, o runtime procura o pacote local em `sdmc:/3ds/Godot
 
 O primeiro quadro enviado pode ser apenas a limpeza da tela. A confirmação de que o menu ou o mapa do jogo apareceu exige observação no console. Este build mantém o driver de áudio Dummy e o renderizador experimental.
 
+No segundo teste com o PCK completo, o log chegou a `GAME header accepted; entering Godot setup`. O endereço da exceção apontou para uma instrução que empilha registradores em `memcpy`, chamado por `compile_regex` do PCRE2. O SP estava em `0x07FFFFF8` e a escrita falhou em `0x07FFFFE8`. O runtime passa a solicitar 1 MiB de pilha para a thread principal, em vez de 32 KiB. O log registra a região de memória do stack para verificar o ajuste no hardware.
+
 O teste seguinte deve medir navegação, interiores, transições e batalhas no console, com identificação de cena e p95 de tempo de quadro. Validar também a saída pelo menu HOME, dado o travamento relatado anteriormente.
