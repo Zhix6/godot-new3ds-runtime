@@ -16,7 +16,7 @@ u32 __stacksize__ = 1024 * 1024;
 
 // libctru gives the remaining budget to the application heap. Keep a
 // separate linear heap for Citro3D commands, textures, and vertex buffers.
-u32 __ctru_linear_heap_size = 16 * 1024 * 1024;
+u32 __ctru_linear_heap_size = 8 * 1024 * 1024;
 
 static void log_heap_budget() {
 	char message[144];
@@ -93,7 +93,7 @@ int main(int argc, char *argv[]) {
 	const char *sd_pack = game_probe ? "sdmc:/3ds/GodotPUE47/Game.pck" : "sdmc:/3ds/GodotUV47r4/Game.pck";
 	if (game_probe) {
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1, 16 MiB linear heap)");
+		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1, GDScript, 8 MiB linear heap)");
 		log_main_stack();
 		log_heap_budget();
 	}

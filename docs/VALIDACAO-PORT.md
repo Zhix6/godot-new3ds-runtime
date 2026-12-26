@@ -33,3 +33,11 @@ No segundo teste com o PCK completo, o log chegou a `GAME header accepted; enter
 O teste seguinte registrou a pilha de 1 MiB. O dump mostrou uma alocação de 68 bytes que falhou em `Dictionary::Dictionary` durante `fill_default_theme`, chamado por `ThemeDB::initialize_theme` em `Main::setup2`. Ao relatar o erro, o Godot tentou alocar um `ScriptBacktrace` e falhou ao construir o objeto. O novo build reserva 16 MiB de heap linear e deixa a libctru atribuir o restante ao heap da aplicação. O log de abertura registra os dois tamanhos. A capacidade gráfica com essa divisão e o carregamento do jogo ainda precisam ser testados no console.
 
 O teste seguinte deve medir navegação, interiores, transições e batalhas no console, com identificação de cena e p95 de tempo de quadro. Validar também a saída pelo menu HOME, dado o travamento relatado anteriormente.
+
+## Leitura de scripts compilados
+
+Na versão 1e09e33, o log registrou a montagem do PCK e a entrada em Main::start. O dump ARM11 apontou para a verificação de índice em GDScriptTokenizerBuffer::set_code_buffer, durante a escrita de um identificador. A causa do vetor vazio ainda está em investigação.
+
+A nova versão usa uma área de 64 caracteres UTF-32 na pilha e reaproveita um vetor com alocação verificada para nomes maiores. Valida comprimentos, trata falhas de redimensionamento e lê diretamente a entrada sem compressão. A reserva de memória linear caiu de 16 para 8 MiB para ampliar o heap de aplicação. A margem para texturas precisa ser verificada no dispositivo.
+
+A compilação ARM32 terminou com sucesso. Um teste isolado do laço de leitura com vetor simulado e sanitizadores passou para nomes com 0, 1, 64, 65, 94, 66 e 9 caracteres, dados truncados, comprimento inválido e falha de alocação. Falta validar o carregamento do jogo no console.
