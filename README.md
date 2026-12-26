@@ -2,6 +2,7 @@
 
 Runtime experimental do Godot para executar projetos diretamente no New Nintendo 3DS XL com o Homebrew Launcher. A motivação é avaliar a viabilidade de rodar o PUE offline no próprio console. Os executáveis deste repositório são diagnósticos do motor com cenas originais de teste. O jogo completo ainda não está disponível para 3DS.
 
+- [PUE 3DS experimental e atualização automática pelo Wi-Fi](docs/ATUALIZACAO.md)
 - [Estado do projeto, compilação e próximos passos](docs/PROJETO.md)
 - [Prompt para continuar o desenvolvimento](docs/PROMPT-CONTINUIDADE.md)
 - [Builds para o cartão SD](https://github.com/Zhix6/godot-new3ds-runtime/releases/tag/testes-3ds-v0.1.3)

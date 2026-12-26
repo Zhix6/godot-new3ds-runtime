@@ -5,8 +5,9 @@
 #include <unistd.h>
 
 class OS_3DS : public OS {
+        bool graphics_ready;
     public:
-        OS_3DS();
+        explicit OS_3DS(bool p_graphics_ready = false);
         void run(bool p_game_probe);
         void initialize() override;
         void initialize_core();

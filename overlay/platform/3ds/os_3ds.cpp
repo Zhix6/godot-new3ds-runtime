@@ -24,15 +24,18 @@ public:
 	void get_local_interfaces(HashMap<String, Interface_Info> *r_interfaces) const override {}
 };
 
-OS_3DS::OS_3DS() = default;
+OS_3DS::OS_3DS(bool p_graphics_ready) : graphics_ready(p_graphics_ready) {}
 
 void OS_3DS::initialize_core() {
     osSetSpeedupEnable(true);
     psInit();
     archiveMountSdmc();
     romfsInit();
-	gfxInitDefault();
-	consoleInit(GFX_BOTTOM, NULL);
+	if (!graphics_ready) {
+		gfxInitDefault();
+		consoleInit(GFX_BOTTOM, NULL);
+		graphics_ready = true;
+	}
 
     ticks_start = svcGetSystemTick();
     FileAccess::make_default<FileAccess3DS>(FileAccess::ACCESS_RESOURCES);

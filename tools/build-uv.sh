@@ -21,7 +21,7 @@ export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 export PATH="$DEVKITPRO/tools/bin:$PATH"
 cp -R "$project/overlay/." "$engine/"
 cd "$engine"
-for patch in "$project/tools/godot-file-logger.patch" "$project/tools/godot-tokenizer.patch"; do
+for patch in "$project/tools/godot-file-logger.patch" "$project/tools/godot-tokenizer.patch" "$project/tools/godot-pack-memory.patch"; do
     if ! git apply --reverse --check "$patch" 2>/dev/null; then
         git apply "$patch"
     fi
@@ -43,3 +43,5 @@ if [[ "$(head -c 4 "$dist/GodotUV47r4.3dsx")" != "3DSX" ]]; then
 fi
 rm -- "$dist/GodotUV47r4.smdh"
 printf 'Arquivos prontos em %s\n' "$dist"
+bash "$project/tools/package-pue.sh" "$engine"
+bash "$project/updater/build.sh"

@@ -1,0 +1,58 @@
+# PUE 3DS experimental
+
+Abra **PUE 3DS** no Homebrew Launcher. O arquivo deve manter o nome
+`/3ds/GodotPUE47/GodotPUE47.3dsx`. O executável de diagnóstico UV usa outra
+pasta e não consulta o servidor.
+
+Antes de montar `Game.pck`, o aplicativo consulta via HTTPS o
+[índice do launcher](https://pue-launcher.pklyran.workers.dev/indice.json).
+Usa a chave pública do launcher para verificar a assinatura, confere o
+SHA-256 do manifesto do canal completo e compara o pacote com o registro
+local. Com o mesmo conteúdo e tamanho, abre sem reler o pacote inteiro.
+Na primeira consulta sem `installed.txt`, a leitura completa do SD pode demorar.
+
+* Uma nova versão inicia o download automaticamente. **B** adia a atualização
+  e segue para o pacote instalado. Se a rede falhar, a inicialização também
+  continua com a cópia local. Confira o relógio do console se o HTTPS falhar.
+* Reserve cerca de 2,6 GiB adicionais para a 1.0.15b. O tamanho varia por
+  versão. A próxima execução reutiliza partes completas do mesmo pacote.
+  A extração recomeça do início. Não desligue durante a troca dos arquivos.
+* O programa lê de volta o arquivo extraído, valida tamanho, cabeçalho e
+  SHA-256, guarda a instalação anterior em `Game.pck.backup` e troca os
+  arquivos. Se a segunda renomeação falhar, tenta restaurar o anterior.
+  Uma falha posterior dentro do jogo não aciona restauração automática.
+* **PUE Updater** separado permite verificar ou reinstalar com **A**.
+  A atualização cobre apenas o PCK. Mudanças no motor ou no próprio
+  executável exigem outra build. Limites atuais incluem PCK 2–4,
+  Godot 4 até 4.7 e arquivos menores que 2 GiB.
+
+## Compilação e validação
+
+Execute `bash tools/build-uv.sh /caminho/do/godot` com as dependências do
+port, ca-certificates do Ubuntu e portlibs 3DS de curl, Jansson, mbedTLS e
+zlib. Os três aplicativos ficam em `dist/3ds/`. O repositório não inclui
+o pacote do jogo. O objeto HTTPS exporta apenas `pue_update` para evitar
+misturar a ABI de mbedTLS do SDK com a versão interna do Godot.
+
+Para repetir os testes em Linux com libcurl, Jansson, mbedTLS 2.x e zlib:
+
+```sh
+tmp=$(mktemp -d)
+python3 overlay/platform/3ds/updater/trust.py > "$tmp/trust.h"
+gcc -std=gnu11 -Wall -Wextra -Werror -O2 -I"$tmp" updater/test.c -o "$tmp/check" -lmbedcrypto -lcurl -ljansson -lz
+"$tmp/check" 04dc9300a2b535c3971defa0ad7117687e98326ce495757616b222be8cb98341
+```
+
+O teste consulta o canal ao vivo e exige o hash da 1.0.15b. Para versões
+posteriores, forneça o SHA-256 esperado. A consulta validou a edição 46,
+60 partes e 1.509.210.768 bytes descompactados. Os testes de instalação
+usam dados sintéticos e cobrem interrupção, retomada, integridade, formato
+incompatível, restauração, cancelamento e abertura com versão já registrada.
+
+O último dump anterior apontou escrita em endereço zero em
+`String::append_utf8` ao ler GDScript. O patch de memória trata falhas de
+alocação e compacta os nomes do índice em UTF-8. Para 104.260 entradas,
+a economia estimada nos nomes é de 10,85 MiB, sem contar o alocador.
+Falta validar no hardware o consumo real, o download por Wi-Fi e a
+passagem por `Main::start`. Conferir `/3ds/GodotPUE47/boot-results.log`
+após a execução e guardar o ELF correspondente para diagnóstico.

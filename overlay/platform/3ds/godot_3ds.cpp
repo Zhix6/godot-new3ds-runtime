@@ -13,6 +13,7 @@
 
 // PCRE2 can exhaust 32 KiB while compiling a regex on the main thread.
 u32 __stacksize__ = 1024 * 1024;
+extern "C" int pue_update(bool at_start);
 
 // libctru gives the remaining budget to the application heap. Keep a
 // separate linear heap for Citro3D commands, textures, and vertex buffers.
@@ -92,8 +93,12 @@ int main(int argc, char *argv[]) {
 	const bool game_probe = executable.stem() == "GodotPUE47";
 	const char *sd_pack = game_probe ? "sdmc:/3ds/GodotPUE47/Game.pck" : "sdmc:/3ds/GodotUV47r4/Game.pck";
 	if (game_probe) {
+		gfxInitDefault();
+		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE startup probe (Godot 4.7.1, GDScript, 8 MiB linear heap)");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 UTF8 pack + updater");
+		const int update = pue_update(true);
+		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
 		log_main_stack();
 		log_heap_budget();
 	}
@@ -102,8 +107,10 @@ int main(int argc, char *argv[]) {
 		pack = sd_pack;
 		char message[160];
 		if (!check_pack(pack, message, sizeof(message))) {
-			gfxInitDefault();
-			consoleInit(GFX_BOTTOM, nullptr);
+			if (!game_probe) {
+				gfxInitDefault();
+				consoleInit(GFX_BOTTOM, nullptr);
+			}
 			if (game_probe) {
 				PicaFrame::probe_log(message);
 			}
@@ -113,7 +120,7 @@ int main(int argc, char *argv[]) {
 			return EXIT_FAILURE;
 		}
 	}
-	OS_3DS os;
+	OS_3DS os(game_probe);
 	setlocale(LC_CTYPE, "");
 	std::string without_filename = executable.parent_path();
 	chdir(without_filename.c_str());

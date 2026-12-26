@@ -1,0 +1,125 @@
+--- a/core/io/file_access_pack.h
++++ b/core/io/file_access_pack.h
+@@ -84,7 +84,10 @@
+ 		PackedDir *parent = nullptr;
+ 		String name;
+ 		HashMap<String, PackedDir *> subdirs;
+-		HashSet<String> files;
++		struct FileNameHasher {
++			static uint32_t hash(const CharString &p_name) { return p_name.hash(); }
++		};
++		HashSet<CharString, FileNameHasher> files;
+ 	};
+ 
+ 	struct PathMD5 {
+--- a/core/io/file_access_pack.cpp
++++ b/core/io/file_access_pack.cpp
+@@ -69,7 +69,7 @@
+ 		delta_patches[pmd5].push_back(pf);
+ 	} else if (!exists || p_replace_files) {
+ 		files[pmd5] = pf;
+-		delta_patches[pmd5].clear();
++		delta_patches.erase(pmd5);
+ 	}
+ 
+ 	if (!exists) {
+@@ -94,7 +94,7 @@
+ 		String filename = simplified_path.get_file();
+ 		// Don't add as a file if the path points to a directory.
+ 		if (!filename.is_empty()) {
+-			cd->files.insert(filename);
++			cd->files.insert(filename.utf8());
+ 		}
+ 	}
+ }
+@@ -121,7 +121,7 @@
+ 		}
+ 	}
+ 
+-	cd->files.erase(simplified_path.get_file());
++	cd->files.erase(simplified_path.get_file().utf8());
+ 
+ 	files.erase(pmd5);
+ }
+@@ -172,8 +172,8 @@
+ }
+ 
+ void PackedData::_get_file_paths(PackedDir *p_dir, const String &p_parent_dir, HashSet<String> &r_paths) const {
+-	for (const String &E : p_dir->files) {
+-		r_paths.insert(p_parent_dir.path_join(E));
++	for (const CharString &E : p_dir->files) {
++		r_paths.insert(p_parent_dir.path_join(String::utf8(E.get_data())));
+ 	}
+ 
+ 	for (const KeyValue<String, PackedDir *> &E : p_dir->subdirs) {
+@@ -593,8 +593,8 @@
+ 		list_dirs.push_back(E.key);
+ 	}
+ 
+-	for (const String &E : current->files) {
+-		list_files.push_back(E);
++	for (const CharString &E : current->files) {
++		list_files.push_back(String::utf8(E.get_data()));
+ 	}
+ 
+ 	return OK;
+@@ -718,7 +718,7 @@
+ 	if (!pd) {
+ 		return false;
+ 	}
+-	return pd->files.has(p_file.get_file());
++	return pd->files.has(p_file.get_file().utf8());
+ }
+ 
+ bool DirAccessPack::dir_exists(String p_dir) {
+--- a/core/string/ustring.cpp
++++ b/core/string/ustring.cpp
+@@ -1771,7 +1771,9 @@
+ 
+ 	const int prev_length = length();
+ 	// If all utf8 characters maps to ASCII, then the max size will be p_len, and we add +1 for the null termination.
+-	resize_uninitialized(prev_length + p_len + 1);
++	if (p_len >= INT32_MAX - prev_length || resize_uninitialized(prev_length + p_len + 1) != OK) {
++		return ERR_OUT_OF_MEMORY;
++	}
+ 	char32_t *dst = ptrw() + prev_length;
+ 
+ 	Error result = Error::OK;
+--- a/modules/gdscript/gdscript.cpp
++++ b/modules/gdscript/gdscript.cpp
+@@ -1140,14 +1140,20 @@
+ 	}
+ 
+ 	uint64_t len = f->get_length();
+-	sourcef.resize(len + 1);
++	if (len >= INT32_MAX || sourcef.resize(len + 1) != OK) {
++		return ERR_OUT_OF_MEMORY;
++	}
+ 	uint8_t *w = sourcef.ptrw();
+ 	uint64_t r = f->get_buffer(w, len);
+ 	ERR_FAIL_COND_V(r != len, ERR_CANT_OPEN);
+ 	w[len] = 0;
+ 
+ 	String s;
+-	if (s.append_utf8((const char *)w, len) != OK) {
++	err = s.append_utf8((const char *)w, len);
++	if (err == ERR_OUT_OF_MEMORY) {
++		return err;
++	}
++	if (err != OK) {
+ 		ERR_FAIL_V_MSG(ERR_INVALID_DATA, "Script '" + p_path + "' contains invalid unicode (UTF-8), so it was not loaded. Please ensure that scripts are saved in valid UTF-8 unicode.");
+ 	}
+ 
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -274,7 +274,9 @@
+ 	ERR_FAIL_COND_V(err, "");
+ 
+ 	uint64_t len = f->get_length();
+-	source_file.resize(len + 1);
++	if (len >= INT32_MAX || source_file.resize(len + 1) != OK) {
++		return String();
++	}
+ 	uint64_t r = f->get_buffer(source_file.ptrw(), len);
+ 	ERR_FAIL_COND_V(r != len, "");
+ 	source_file.write[len] = 0;

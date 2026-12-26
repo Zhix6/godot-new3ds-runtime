@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 import os
 import subprocess
+import sys
 Import("env")
 
 common_3ds = [
@@ -14,6 +15,29 @@ probe_shader_header = env.PICA_HEADER(env.PICA("servers/pica_uv_probe.pica"))
 scene = env.Object("servers/pica_renderer.cpp")
 env.Depends(scene, [shader_header, probe_shader_header])
 common_3ds += scene
+def generate_trust(target, source, env):
+    content = subprocess.check_output([sys.executable, source[0].get_abspath()])
+    with open(target[0].get_abspath(), "wb") as header:
+        header.write(content)
+
+trust = env.Command("updater/trust.h", ["updater/trust.py", "updater/launcher-public.pem"], generate_trust)
+update_env = env.Clone()
+update_env.Append(CPPDEFINES=["PUE_EMBEDDED", "CURL_STATICLIB"])
+updater = update_env.Object("updater/main.c")
+env.Depends(updater, trust)
+# Godot's minimal mbedTLS has a different ABI. Export only our entry point.
+def isolate_https(target, source, env):
+    prefix = os.path.join(env["devkitpro"], "devkitARM/bin/arm-none-eabi-")
+    dest = target[0].get_abspath()
+    subprocess.run([prefix+"ld", "-r", "-o", dest, "--start-group",
+                    *[s.get_abspath() for s in source], "--end-group"], check=True)
+    subprocess.run([prefix+"objcopy", "--keep-global-symbol=pue_update", dest], check=True)
+
+ports = os.path.join(env["devkitpro"], "portlibs/3ds/lib")
+archives = [os.path.join(ports, "lib"+name+".a") for name in
+            ("curl", "jansson", "mbedtls", "mbedx509", "mbedcrypto")]
+common_3ds += env.Command("updater/https.o", list(updater)+archives, isolate_https)
+env.Append(LIBS=["z", "ctru"])
 prog = env.add_program("#bin/godot", ["godot_3ds.cpp"] + common_3ds)
 
 def generate_3dsx(target, source, env):
