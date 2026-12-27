@@ -70,3 +70,9 @@ pacote, Discord RPC e WebRTC. A opção do Discord mantém a interface
 usada pelo menu e reporta que o serviço está indisponível. O
 atualizador usa sua própria conexão HTTPS. A campanha e as batalhas
 ainda precisam ser validadas no console.
+
+Na build seguinte, os registros de partida e o substituto de
+`DiscordPresence` ficam em `overlay/main/main.cpp`, que é a cópia
+efetivamente compilada. A tela de abertura do Godot é omitida ao
+iniciar o PUE. O relatório mede o tempo acumulado a partir da
+consulta de atualização, da montagem do pacote até a cena principal.

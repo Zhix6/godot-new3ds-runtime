@@ -3038,6 +3038,10 @@ Error _parse_resource_dummy(void *p_data, VariantParser::Stream *p_stream, Ref<R
 	return OK;
 }
 
+#ifdef __3DS__
+extern bool pue_3ds_game_boot();
+#endif
+
 Error Main::setup2(bool p_show_boot_logo) {
 	GodotProfileZone("setup2");
 	OS::get_singleton()->benchmark_begin_measure("Startup", "Main::Setup2");
@@ -3648,7 +3652,11 @@ Error Main::setup2(bool p_show_boot_logo) {
 		Color clear = GLOBAL_DEF_BASIC("rendering/environment/defaults/default_clear_color", Color(0.3, 0.3, 0.3));
 		RenderingServer::get_singleton()->set_default_clear_color(clear);
 
-		if (p_show_boot_logo) {
+		if (p_show_boot_logo
+#ifdef __3DS__
+				&& !pue_3ds_game_boot()
+#endif
+		) {
 			setup_boot_logo();
 		}
 
@@ -4018,7 +4026,14 @@ static MainTimerSync main_timer_sync;
 // Return value should be EXIT_SUCCESS if we start successfully
 // and should move on to `OS::run`, and EXIT_FAILURE otherwise for
 // an early exit with that error code.
+#ifdef __3DS__
+extern void pue_3ds_checkpoint(const char *p_stage, const String &p_path);
+#endif
+
 int Main::start() {
+#ifdef __3DS__
+	pue_3ds_checkpoint("start", String());
+#endif
 	GodotProfileZone("start");
 	OS::get_singleton()->benchmark_begin_measure("Startup", "Main::Start");
 
@@ -4365,6 +4380,9 @@ int Main::start() {
 	}
 #endif
 
+#ifdef __3DS__
+	pue_3ds_checkpoint("resolve main scene", game_path);
+#endif
 	MainLoop *main_loop = nullptr;
 	if (editor) {
 		main_loop = memnew(SceneTree);
@@ -4499,8 +4517,14 @@ int Main::start() {
 			sml->get_root()->set_embedding_subwindows(true);
 		}
 
+#ifdef __3DS__
+		pue_3ds_checkpoint("register custom resource loaders", String());
+#endif
 		ResourceLoader::add_custom_loaders();
 		ResourceSaver::add_custom_savers();
+#ifdef __3DS__
+		pue_3ds_checkpoint("custom resource loaders registered", String());
+#endif
 
 		if (!project_manager && !editor) { // game
 			if (!game_path.is_empty() || !script.is_empty()) {
@@ -4524,7 +4548,20 @@ int Main::start() {
 				for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : autoloads) {
 					const ProjectSettings::AutoloadInfo &info = E.value;
 
+#ifdef __3DS__
+					pue_3ds_checkpoint("autoload", info.path);
+#endif
 					Node *n = nullptr;
+#if defined(__3DS__) && defined(MODULE_GDSCRIPT_ENABLED)
+					if (info.name == StringName("DiscordPresence") && info.path == "res://scripts/discord_presence.gd") {
+						Ref<GDScript> offline;
+						offline.instantiate();
+						offline->set_source_code("extends Node\nvar enabled: bool = false\nfunc get_is_discord_working() -> bool:\n\treturn false\n");
+						ERR_CONTINUE(offline->reload() != OK);
+						n = memnew(Node);
+						n->set_script(offline);
+					} else
+#endif
 					if (ResourceLoader::get_resource_type(info.path) == "PackedScene") {
 						// Cache the scene reference before loading it (for cyclic references)
 						Ref<PackedScene> scn;
@@ -4767,6 +4804,9 @@ int Main::start() {
 
 			if (!game_path.is_empty()) {
 				Node *scene = nullptr;
+#ifdef __3DS__
+				pue_3ds_checkpoint("scene", local_game_path);
+#endif
 				Ref<PackedScene> scenedata = ResourceLoader::load(local_game_path);
 				if (scenedata.is_valid()) {
 					scene = scenedata->instantiate();

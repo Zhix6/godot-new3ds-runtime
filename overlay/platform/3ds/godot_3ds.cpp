@@ -93,6 +93,11 @@ static void wait_for_start() {
 // Keep enough space for libctru and a short log even on an exhausted heap.
 static bool game_diagnostics = false;
 static void *emergency_space = nullptr;
+static uint64_t boot_tick = 0;
+
+bool pue_3ds_game_boot() {
+	return game_diagnostics;
+}
 static unsigned boot_error_count = 0;
 
 static void log_boot_error(void *, const char *function, const char *file, int line,
@@ -117,7 +122,8 @@ void pue_3ds_checkpoint(const char *p_stage, const String &p_path) {
 	}
 	const struct mallinfo heap = mallinfo();
 	char line[216];
-	snprintf(line, sizeof(line), "MEM used=%lu arena=%lu %s %.140s",
+	snprintf(line, sizeof(line), "BOOT +%llu ms used=%lu arena=%lu %s %.110s",
+			static_cast<unsigned long long>(osGetTime() - boot_tick),
 			static_cast<unsigned long>(heap.uordblks), static_cast<unsigned long>(heap.arena),
 			p_stage, p_path.utf8().get_data());
 	PicaFrame::probe_log(line);
@@ -153,7 +159,8 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 offline extensions");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 timed offline startup");
+		boot_tick = osGetTime();
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
 		log_main_stack();
@@ -166,6 +173,7 @@ int main(int argc, char *argv[]) {
 		}
 		boot_errors.errfunc = log_boot_error;
 		add_error_handler(&boot_errors);
+		pue_3ds_checkpoint("updater finished", String());
 	}
 	const char *pack = "romfs:/Game.pck";
 	if (game_probe || access(sd_pack, F_OK) == 0) {
