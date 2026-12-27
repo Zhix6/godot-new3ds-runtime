@@ -1,5 +1,33 @@
 # PUE 3DS experimental
 
+## Nova rodada de memória com arena de nós
+
+O analisador agora agrupa seus nós em blocos de 4096 bytes. Cada nó
+mantém seu destrutor virtual e os blocos são liberados ao destruir o
+parser. O teste no PC passou com 300.000 nós mistos, alinhamento e
+liberação verificados por ASan e UBSan. O teste do overflow também passou.
+O executável ARM32 compilou com sucesso.
+
+No Azahar 2127.1.1, a inicialização completa do pacote original 1.0.15b
+terminou a análise do autoload settings e avançou pelos outros autoloads.
+Ainda falhou por memória na análise de arena_advanced/historia.gd.
+O último registro anterior à falha foi aos 675,309 segundos.
+Na falha, used=84029032, arena=90116096, requested=4096 e overflow=0.
+O menu completo não foi atingido. Não foi feita transferência ao console.
+
+Também apareceram erros de compilação de scripts de rede em net_link.gd,
+coop/mesh.gd e arena_advanced/lobby.gd pela ausência de WebRTCPeerConnection,
+WebRTCDataChannel e WebSocketPeer. É necessário resolver os tipos usados
+pelos scripts e medir novamente a memória. Pular apenas as GDExtensions
+de rede não elimina as dependências desses scripts.
+
+Para repetir o teste offline, crie skip-update.flag ao lado de Game.pck
+somente no cartão virtual de teste. Ele pula a consulta do atualizador e
+mantém o fluxo original de inicialização. Remova o arquivo para restaurar
+a consulta. A execução de teste levou mais de onze minutos até falhar.
+As duas tentativas anteriores pararam na consulta de atualização, e
+foram encerradas antes da rodada offline. Esta rodada não valida o updater.
+
 ## Até onde chegou a versão 1.0.15b
 
 O [teste isolado de menu](../tests/menu/README.md) passou no Godot para

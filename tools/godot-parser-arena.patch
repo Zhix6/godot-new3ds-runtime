@@ -1,0 +1,69 @@
+--- a/modules/gdscript/gdscript_parser.h
++++ b/modules/gdscript/gdscript_parser.h
+@@ -31,6 +31,7 @@
+ #pragma once
+ 
+ #include <memory>
++#include <cstddef>
+ 
+ #include "gdscript_cache.h"
+ #include "gdscript_tokenizer.h"
+@@ -1503,6 +1504,26 @@
+ 	};
+ 	static ParseRule *get_rule(GDScriptTokenizer::Token::Type p_token_type);
+ 
++	// Each parser owns its node arena. clear() transfers ownership to tmp.
++	// Nodes are destroyed individually before their storage is released.
++	Vector<uint8_t *> node_blocks;
++	size_t node_block_used = 4096;
++	template <typename T>
++	T *create_node() {
++		static_assert(sizeof(T) <= 4096);
++		static_assert(alignof(T) <= alignof(std::max_align_t));
++		const size_t offset = (node_block_used + alignof(T) - 1) & ~(alignof(T) - 1);
++		if (offset + sizeof(T) > 4096) {
++			node_blocks.push_back(static_cast<uint8_t *>(memalloc(4096)));
++			node_block_used = 0;
++		} else {
++			node_block_used = offset;
++		}
++		T *node = new (node_blocks[node_blocks.size() - 1] + node_block_used) T;
++		node_block_used += sizeof(T);
++		return node;
++	}
++
+ 	List<Node *> nodes_in_progress;
+ 	void complete_extents(Node *p_node);
+ 	void update_extents(Node *p_node);
+@@ -1511,7 +1532,7 @@
+ 
+ 	template <typename T>
+ 	T *alloc_node() {
+-		T *node = memnew(T);
++		T *node = create_node<T>();
+ 
+ 		node->next = list;
+ 		list = node;
+@@ -1526,7 +1547,7 @@
+ 	// Such nodes don't track their extents as they don't relate to actual tokens.
+ 	template <typename T>
+ 	T *alloc_recovery_node() {
+-		T *node = memnew(T);
++		T *node = create_node<T>();
+ 		node->next = list;
+ 		list = node;
+ 
+--- a/modules/gdscript/gdscript_parser.cpp
++++ b/modules/gdscript/gdscript_parser.cpp
+@@ -218,7 +218,10 @@
+ 	while (list != nullptr) {
+ 		Node *element = list;
+ 		list = list->next;
+-		memdelete(element);
++		element->~Node();
++	}
++	for (uint8_t *block : node_blocks) {
++		memfree(block);
+ 	}
+ }
+ 

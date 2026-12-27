@@ -248,7 +248,11 @@ int main(int argc, char *argv[]) {
 		if (menu_test) {
 			PicaFrame::probe_log("TEST isolated menu; empty slots; updater off");
 		}
-		const int update = menu_test ? 1 : pue_update(true);
+		const bool offline_test = access("sdmc:/3ds/GodotPUE47/skip-update.flag", F_OK) == 0;
+		if (offline_test) {
+			PicaFrame::probe_log("TEST local package; updater skipped by skip-update.flag");
+		}
+		const int update = (menu_test || offline_test) ? 1 : pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
 		log_main_stack();
 		log_heap_budget();
