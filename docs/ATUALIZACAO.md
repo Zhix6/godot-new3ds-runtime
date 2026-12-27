@@ -56,3 +56,17 @@ a economia estimada nos nomes é de 10,85 MiB, sem contar o alocador.
 Falta validar no hardware o consumo real, o download por Wi-Fi e a
 passagem por `Main::start`. Conferir `/3ds/GodotPUE47/boot-results.log`
 após a execução e guardar o ELF correspondente para diagnóstico.
+
+## Inicialização offline da 1.0.15b
+
+No New 3DS XL, a build 71cd77c verificou e montou o PCK. O uso registrado
+foi de 27.029.680 bytes após a montagem e 84.575.328 bytes na falha de
+alocação, antes do primeiro registro de autoload. O teste seguinte
+registra mais etapas em `boot-results.log` e guarda até 128 erros do
+Godot em `boot-errors.log`, na mesma pasta do executável.
+
+O runtime ignora as duas extensões de desktop e celular listadas no
+pacote, Discord RPC e WebRTC. A opção do Discord mantém a interface
+usada pelo menu e reporta que o serviço está indisponível. O
+atualizador usa sua própria conexão HTTPS. A campanha e as batalhas
+ainda precisam ser validadas no console.

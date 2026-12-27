@@ -93,6 +93,23 @@ static void wait_for_start() {
 // Keep enough space for libctru and a short log even on an exhausted heap.
 static bool game_diagnostics = false;
 static void *emergency_space = nullptr;
+static unsigned boot_error_count = 0;
+
+static void log_boot_error(void *, const char *function, const char *file, int line,
+		const char *error, const char *message, bool, ErrorHandlerType type) {
+	if (type == ERR_HANDLER_WARNING || boot_error_count >= 128) {
+		return;
+	}
+	++boot_error_count;
+	FILE *log = fopen("sdmc:/3ds/GodotPUE47/boot-errors.log", "a");
+	if (log) {
+		fprintf(log, "%.120s:%d %.96s | %.360s\n", file, line, function,
+				message && *message ? message : error);
+		fclose(log);
+	}
+}
+
+static ErrorHandlerList boot_errors;
 
 void pue_3ds_checkpoint(const char *p_stage, const String &p_path) {
 	if (!game_diagnostics) {
@@ -136,13 +153,19 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 compact index + token stream");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 offline extensions");
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
 		log_main_stack();
 		log_heap_budget();
 		emergency_space = malloc(64 * 1024);
 		game_diagnostics = true;
+		FILE *error_log = fopen("sdmc:/3ds/GodotPUE47/boot-errors.log", "w");
+		if (error_log) {
+			fclose(error_log);
+		}
+		boot_errors.errfunc = log_boot_error;
+		add_error_handler(&boot_errors);
 	}
 	const char *pack = "romfs:/Game.pck";
 	if (game_probe || access(sd_pack, F_OK) == 0) {
@@ -203,6 +226,9 @@ int main(int argc, char *argv[]) {
 	}
 	PicaFrame::probe_log("EXIT cleaning up Godot");
 	Main::cleanup();
+	if (game_probe) {
+		remove_error_handler(&boot_errors);
+	}
 	game_diagnostics = false;
 	free(emergency_space);
 	printf("Exit code : %d\n", os.get_exit_code());
