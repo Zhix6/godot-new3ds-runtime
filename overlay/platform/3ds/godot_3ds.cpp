@@ -8,6 +8,7 @@
 #include <sys/resource.h>
 #include <filesystem>
 #include <malloc.h>
+#include <atomic>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +21,58 @@ extern "C" int pue_update(bool at_start);
 // libctru gives the remaining budget to the application heap. Keep a
 // separate linear heap for Citro3D commands, textures, and vertex buffers.
 u32 __ctru_linear_heap_size = 8 * 1024 * 1024;
+
+// One emergency block for a fragmented application heap. Never touch
+// allocations owned by Citro3D and leave at least 3 MiB for graphics.
+static std::atomic<void *> overflow_block{ nullptr };
+static size_t overflow_size = 0;
+
+void *pue_try_overflow(size_t bytes) {
+	constexpr size_t reserve = 3 * 1024 * 1024;
+	if (bytes < 256 * 1024 || bytes > reserve || overflow_block.load() ||
+			linearSpaceFree() < reserve + bytes + 128) {
+		return nullptr;
+	}
+	void *block = linearAlloc(bytes);
+	if (!block) {
+		return nullptr;
+	}
+	void *empty = nullptr;
+	if (!overflow_block.compare_exchange_strong(empty, block)) {
+		linearFree(block);
+		return nullptr;
+	}
+	overflow_size = bytes;
+	return block;
+}
+
+bool pue_release_overflow(void *block) {
+	if (!block || block != overflow_block.load()) {
+		return false;
+	}
+	linearFree(block);
+	overflow_block.store(nullptr);
+	return true;
+}
+
+void *pue_resize_unpadded(void *block, size_t bytes) {
+	if (block != overflow_block.load()) {
+		return realloc(block, bytes);
+	}
+	if (!bytes) {
+		pue_release_overflow(block);
+		return nullptr;
+	}
+	if (bytes <= overflow_size) {
+		return block;
+	}
+	void *replacement = malloc(bytes);
+	if (replacement) {
+		memcpy(replacement, block, overflow_size);
+		pue_release_overflow(block);
+	}
+	return replacement;
+}
 
 static void log_heap_budget() {
 	char message[144];
@@ -172,7 +225,7 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 lazy types + token reuse");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 noise + vorbis + crypto + overflow");
 		boot_tick = osGetTime();
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");

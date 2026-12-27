@@ -1,0 +1,51 @@
+--- a/core/os/memory.cpp
++++ b/core/os/memory.cpp
+@@ -42,6 +42,9 @@
+ #ifdef __3DS__
+ // Error reporting may allocate ScriptBacktrace objects. Never recurse into it
+ // from a failed allocation while the 3DS runtime is bootstrapping.
++extern void *pue_try_overflow(size_t);
++extern void *pue_resize_unpadded(void *, size_t);
++extern bool pue_release_overflow(void *);
+ extern void pue_3ds_out_of_memory(size_t p_bytes, void *p_caller);
+ #define PUE_CHECK_ALLOC(ptr) do { if (!(ptr) && p_bytes > 0) { pue_3ds_out_of_memory(p_bytes, __builtin_return_address(0)); } } while (false)
+ #else
+@@ -111,6 +114,14 @@
+ 		mem = malloc(p_bytes + (prepad ? DATA_OFFSET : 0));
+ 	}
+ 
++#ifdef __3DS__
++	if (!mem && !prepad) {
++		mem = pue_try_overflow(p_bytes);
++		if (mem && p_ensure_zero) {
++			memset(mem, 0, p_bytes);
++		}
++	}
++#endif
+ 	PUE_CHECK_ALLOC(mem);
+ 	ERR_FAIL_NULL_V(mem, nullptr);
+ 	GodotProfileAlloc(mem, p_bytes + (prepad ? DATA_OFFSET : 0));
+@@ -181,7 +192,11 @@
+ 		}
+ 	} else {
+ 		GodotProfileFree(mem);
++#ifdef __3DS__
++		mem = (uint8_t *)pue_resize_unpadded(mem, p_bytes);
++#else
+ 		mem = (uint8_t *)realloc(mem, p_bytes);
++#endif
+ 
+ 		PUE_CHECK_ALLOC(mem);
+ 		ERR_FAIL_COND_V(mem == nullptr && p_bytes > 0, nullptr);
+@@ -214,6 +229,11 @@
+ 		free(mem);
+ 	} else {
+ 		GodotProfileFree(mem);
++#ifdef __3DS__
++		if (pue_release_overflow(mem)) {
++			return;
++		}
++#endif
+ 		free(mem);
+ 	}
+ }

@@ -1,0 +1,27 @@
+--- a/thirdparty/mbedtls/include/godot_module_mbedtls_config.h
++++ b/thirdparty/mbedtls/include/godot_module_mbedtls_config.h
+@@ -34,3 +34,9 @@
+ #include "platform_config.h"
+ 
++#ifdef __3DS__
++#define MBEDTLS_NO_PLATFORM_ENTROPY
++#define MBEDTLS_ENTROPY_HARDWARE_ALT
++#define MBEDTLS_PLATFORM_MS_TIME_ALT
++#endif
++
+ #ifdef GODOT_MBEDTLS_INCLUDE_H
+@@ -43,4 +49,7 @@
+ // Include default mbedTLS config.
+ #include <mbedtls/mbedtls_config.h>
++#ifdef __3DS__
++#undef MBEDTLS_NET_C
++#endif
+ 
+ // Disable weak cryptography.
+--- a/thirdparty/mbedtls/library/timing.c
++++ b/thirdparty/mbedtls/library/timing.c
+@@ -16,3 +16,3 @@
+-#if !defined(_WIN32) && !defined(MBEDTLS_PLATFORM_IS_UNIXLIKE)
++#if !defined(_WIN32) && !defined(MBEDTLS_PLATFORM_IS_UNIXLIKE) && !defined(__3DS__)
+ #error "This module only works on Unix and Windows, see MBEDTLS_TIMING_C in mbedtls_config.h"
+ #endif

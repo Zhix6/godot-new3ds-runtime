@@ -120,3 +120,25 @@ No console, abrir PUE 3DS e aguardar a cena inicial. Procurar a sessão
 comparar os picos de memória nos mesmos scripts e conferir
 `boot-errors.log`. Só considerar a partida validada quando o menu
 original aparecer e responder aos controles.
+
+### Dependências da revisão 654bc72 e alocação de emergência
+
+No New 3DS XL a revisão `654bc72` passou pela interface e compilou
+scripts de aparência e do Hall da Fama. Isso ainda ocorreu durante a
+inicialização. A última amostra aos 507.926 ms indicou `evolution.gd`.
+O alocador de vetores de bytes pediu 2.116.824 bytes com 56.094.232
+ocupados em uma arena de 90.554.320. O padrão sugere fragmentação.
+O log não identifica o recurso responsável.
+
+O perfil 3DS passa a compilar Noise, Ogg, Vorbis e mbedTLS para oferecer
+`FastNoiseLite`, `AudioStreamOggVorbis` e `Crypto`. A fonte de entropia
+é o serviço PS do console. As bibliotecas do atualizador permanecem
+isoladas. A presença das classes não comprova reprodução de áudio.
+
+Se uma nova alocação sem cabeçalho adicional falhar no heap normal,
+o runtime pode usar um bloco linear de 256 KiB a 3 MiB por vez,
+condicionado à disponibilidade de mais 3 MiB e uma margem de alinhamento.
+O teste `python3 tools/test-overflow.py` usa g++ e simula a memória
+linear para conferir limites, cópia ao crescer e liberação. Verificar no
+hardware a sessão `noise + vorbis + crypto + overflow` e procurar erros
+novos após a amostra de 508 segundos da revisão anterior.

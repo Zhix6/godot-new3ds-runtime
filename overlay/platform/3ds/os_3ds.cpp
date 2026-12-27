@@ -247,6 +247,21 @@ Vector<String> OS_3DS::get_video_adapter_driver_info() const {
 String OS_3DS::get_stdin_string(int64_t p_buffer_size) { return String(); }
 PackedByteArray OS_3DS::get_stdin_buffer(int64_t p_buffer_size) { return PackedByteArray(); }
 
+extern "C" int64_t mbedtls_ms_time() {
+	const uint64_t ticks = svcGetSystemTick();
+	return (ticks / SYSCLOCK_ARM11) * 1000 + (ticks % SYSCLOCK_ARM11) * 1000 / SYSCLOCK_ARM11;
+}
+
+// mbedTLS requests entropy after initialize_core has opened the PS service.
+extern "C" int mbedtls_hardware_poll(void *, unsigned char *output, size_t length, size_t *written) {
+	*written = 0;
+	if (R_FAILED(PS_GenerateRandomBytes(output, length))) {
+		return -1;
+	}
+	*written = length;
+	return 0;
+}
+
 Error OS_3DS::get_entropy(uint8_t *r_buffer, int p_bytes) {
     Result result = PS_GenerateRandomBytes(r_buffer,p_bytes);
     ERR_FAIL_COND_V(R_FAILED(result),FAILED);
