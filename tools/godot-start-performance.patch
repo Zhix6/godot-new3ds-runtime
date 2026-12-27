@@ -1,0 +1,137 @@
+--- a/modules/gdscript/gdscript_compiler.h
++++ b/modules/gdscript/gdscript_compiler.h
+@@ -176,7 +176,7 @@
+ public:
+ 	static void convert_to_initializer_type(Variant &p_variant, const GDScriptParser::VariableNode *p_node);
+ 	static void make_scripts(GDScript *p_script, const GDScriptParser::ClassNode *p_class, bool p_keep_state);
+-	Error compile(const GDScriptParser *p_parser, GDScript *p_script, bool p_keep_state = false);
++	Error compile(const GDScriptParser *p_parser, GDScript *p_script, bool p_keep_state = false, bool p_defer_dependencies = false);
+ 
+ 	String get_error() const;
+ 	int get_error_line() const;
+--- a/modules/gdscript/gdscript_compiler.cpp
++++ b/modules/gdscript/gdscript_compiler.cpp
+@@ -3279,7 +3279,7 @@
+ 	}
+ }
+ 
+-Error GDScriptCompiler::compile(const GDScriptParser *p_parser, GDScript *p_script, bool p_keep_state) {
++Error GDScriptCompiler::compile(const GDScriptParser *p_parser, GDScript *p_script, bool p_keep_state, bool p_defer_dependencies) {
+ 	err_line = -1;
+ 	err_column = -1;
+ 	error = "";
+@@ -3316,6 +3316,9 @@
+ 		GDScriptCache::add_static_script(p_script);
+ 	}
+ 
++	if (p_defer_dependencies) {
++		return OK;
++	}
+ 	err = GDScriptCache::finish_compiling(main_script->path);
+ 	if (err) {
+ 		_set_error(R"(Failed to compile depended scripts.)", nullptr);
+--- a/modules/gdscript/gdscript.cpp
++++ b/modules/gdscript/gdscript.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "gdscript.h"
+ 
++#include <optional>
++
+ #include "gdscript_analyzer.h"
+ #include "gdscript_cache.h"
+ #include "gdscript_compiler.h"
+@@ -734,6 +736,10 @@
+ 
+ #endif
+ 
++#ifdef __3DS__
++extern void pue_3ds_script_checkpoint(const char *p_stage, const String &p_path);
++#endif
++
+ Error GDScript::reload(bool p_keep_state) {
+ 	if (reloading) {
+ 		return OK;
+@@ -809,7 +815,11 @@
+ #endif
+ 
+ 	valid = false;
+-	GDScriptParser parser;
++#ifdef __3DS__
++	pue_3ds_script_checkpoint("parse", path);
++#endif
++	std::optional<GDScriptParser> parser_storage(std::in_place);
++	GDScriptParser &parser = *parser_storage;
+ 	Error err;
+ 	if (!binary_tokens.is_empty()) {
+ 		err = parser.parse_binary(binary_tokens, path);
+@@ -831,8 +841,11 @@
+ 		return ERR_PARSE_ERROR;
+ 	}
+ 
+-	GDScriptAnalyzer analyzer(&parser);
+-	err = analyzer.analyze();
++#ifdef __3DS__
++	pue_3ds_script_checkpoint("analyze", path);
++#endif
++	std::optional<GDScriptAnalyzer> analyzer(std::in_place, &parser);
++	err = analyzer->analyze();
+ 
+ 	if (err) {
+ 		if (parser.get_errors().is_empty()) {
+@@ -855,7 +868,12 @@
+ 	can_run = ScriptServer::is_scripting_enabled() || parser.is_tool();
+ 
+ 	GDScriptCompiler compiler;
++#if defined(__3DS__) && !defined(TOOLS_ENABLED)
++	pue_3ds_script_checkpoint("compile", path);
++	err = compiler.compile(&parser, this, p_keep_state, true);
++#else
+ 	err = compiler.compile(&parser, this, p_keep_state);
++#endif
+ 
+ 	if (err) {
+ 		// TODO: Provide the script function as the first argument.
+@@ -888,6 +906,19 @@
+ 	}
+ #endif
+ 
++#if defined(__3DS__) && !defined(TOOLS_ENABLED)
++	// Nested loads can compile other scripts before this function returns.
++	// Release this script's AST and its parser references first.
++	analyzer.reset();
++	parser_storage.reset();
++	pue_3ds_script_checkpoint("dependencies", path);
++	err = GDScriptCache::finish_compiling(path);
++	if (err != OK) {
++		reloading = false;
++		return err;
++	}
++	pue_3ds_script_checkpoint("static initialization", path);
++#endif
+ 	if (can_run) {
+ 		err = _static_init();
+ 		if (err) {
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -65,6 +65,10 @@
+ 	return analyzer;
+ }
+ 
++#ifdef __3DS__
++extern void pue_3ds_script_checkpoint(const char *p_stage, const String &p_path);
++#endif
++
+ Error GDScriptParserRef::raise_status(Status p_new_status) {
+ 	ERR_FAIL_COND_V(clearing, ERR_BUG);
+ 	ERR_FAIL_COND_V(parser == nullptr && status != EMPTY, ERR_BUG);
+@@ -80,6 +84,9 @@
+ 				// It's ok if its the first thing done here.
+ 				get_parser()->clear();
+ 				status = PARSED;
++#ifdef __3DS__
++				pue_3ds_script_checkpoint("dependency parse", path);
++#endif
+ 				String remapped_path = ResourceLoader::path_remap(path);
+ 				if (remapped_path.has_extension("gdc")) {
+ 					Vector<uint8_t> tokens = GDScriptCache::get_binary_tokens(remapped_path);

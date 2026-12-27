@@ -124,6 +124,11 @@ Error FileAccess3DS::open_internal(const String &p_path, int p_mode_flags) {
 		return last_error;
 	}
 
+	if (p_mode_flags == READ && st.st_size >= 128 * 1024 * 1024) {
+		// Pack indexes contain many short fields. Batch reads from the SD.
+		setvbuf(f, nullptr, _IOFBF, 64 * 1024);
+	}
+
 	// Set close on exec to avoid leaking it to subprocesses.
 	int fd = fileno(f);
 

@@ -94,6 +94,8 @@ static void wait_for_start() {
 static bool game_diagnostics = false;
 static void *emergency_space = nullptr;
 static uint64_t boot_tick = 0;
+static unsigned script_checkpoint_count = 0;
+static bool trace_startup_scripts = false;
 
 bool pue_3ds_game_boot() {
 	return game_diagnostics;
@@ -129,6 +131,12 @@ void pue_3ds_checkpoint(const char *p_stage, const String &p_path) {
 	PicaFrame::probe_log(line);
 }
 
+void pue_3ds_script_checkpoint(const char *p_stage, const String &p_path) {
+	if (trace_startup_scripts && script_checkpoint_count++ < 120) {
+		pue_3ds_checkpoint(p_stage, p_path);
+	}
+}
+
 void pue_3ds_out_of_memory(size_t p_bytes, void *p_caller) {
 	if (!game_diagnostics) {
 		return;
@@ -159,7 +167,7 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 timed offline startup");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 buffered read + GDScript load");
 		boot_tick = osGetTime();
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
@@ -221,8 +229,10 @@ int main(int argc, char *argv[]) {
 	if (game_probe) {
 		PicaFrame::probe_log("GAME package mounted; entering Main::start");
 		pue_3ds_checkpoint("mounted", String());
+		trace_startup_scripts = true;
 	}
 	if (Main::start() == EXIT_SUCCESS) {
+		trace_startup_scripts = false;
 		if (game_probe) {
 			PicaFrame::probe_log("GAME Main::start returned successfully");
 		}

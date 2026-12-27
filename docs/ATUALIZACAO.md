@@ -76,3 +76,13 @@ Na build seguinte, os registros de partida e o substituto de
 efetivamente compilada. A tela de abertura do Godot é omitida ao
 iniciar o PUE. O relatório mede o tempo acumulado a partir da
 consulta de atualização, da montagem do pacote até a cena principal.
+
+O teste de `f7f94f9` registrou 1.687 ms até concluir a consulta,
+36.566 ms até montar o pacote e 36.712 ms até carregar o primeiro
+autoload. A alocação falhou em `settings.gd`, com cerca de 80,7 MiB
+em uso no heap. O ajuste seguinte amplia o buffer de leitura dos
+arquivos grandes no SD e libera os objetos de análise de cada
+GDScript antes de iniciar a compilação recursiva das dependências.
+Os registros de partida distinguem análise, compilação e inicialização
+estática. O ganho real e a passagem pelo primeiro autoload precisam de
+uma nova execução no 3DS.
