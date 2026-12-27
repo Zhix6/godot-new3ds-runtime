@@ -132,7 +132,12 @@ void pue_3ds_checkpoint(const char *p_stage, const String &p_path) {
 }
 
 void pue_3ds_script_checkpoint(const char *p_stage, const String &p_path) {
-	if (trace_startup_scripts && script_checkpoint_count++ < 120) {
+	if (!trace_startup_scripts) {
+		return;
+	}
+	// Sampling avoids opening the SD log several times per script.
+	++script_checkpoint_count;
+	if (script_checkpoint_count % 32 == 0 || mallinfo().uordblks > 76 * 1024 * 1024) {
 		pue_3ds_checkpoint(p_stage, p_path);
 	}
 }
@@ -167,7 +172,7 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 buffered read + GDScript load");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 compact parser + legacy image API");
 		boot_tick = osGetTime();
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");

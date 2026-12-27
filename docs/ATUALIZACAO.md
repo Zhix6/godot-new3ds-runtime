@@ -86,3 +86,16 @@ GDScript antes de iniciar a compilação recursiva das dependências.
 Os registros de partida distinguem análise, compilação e inicialização
 estática. O ganho real e a passagem pelo primeiro autoload precisam de
 uma nova execução no 3DS.
+
+O teste da build `1b4026a` chegou ao pacote montado em 16.920 ms,
+incluindo 1.657 ms do atualizador. O tempo acumulado anterior era
+36.566 ms. Durante o carregamento das dependências de `settings.gd`,
+o Godot relatou a ausência de `Color8` e `Image.create` e depois uma
+falha ao alocar 25.204 bytes. A última amostra foi aos 92.975 ms.
+
+O patch `godot-slim-parser.patch` reativa essas duas APIs no 3DS,
+reserva os metadados de métodos usados pelo editor apenas nas builds
+de ferramentas e cria a tabela de enumeração sob demanda. A partida
+registra uma amostra a cada 32 etapas de script e aumenta a frequência
+acima de 76 MiB em uso. Validar a redução de memória e o resultado do
+carregamento pelos novos arquivos `boot-results.log` e `boot-errors.log`.

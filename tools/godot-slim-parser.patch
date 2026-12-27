@@ -1,0 +1,99 @@
+--- a/core/io/image.cpp
++++ b/core/io/image.cpp
+@@ -3868,7 +3868,7 @@
+ 	ClassDB::bind_method(D_METHOD("generate_mipmaps", "renormalize"), &Image::generate_mipmaps, DEFVAL(false));
+ 	ClassDB::bind_method(D_METHOD("clear_mipmaps"), &Image::clear_mipmaps);
+ 
+-#ifndef DISABLE_DEPRECATED
++#if !defined(DISABLE_DEPRECATED) || defined(__3DS__)
+ 	ClassDB::bind_static_method("Image", D_METHOD("create", "width", "height", "use_mipmaps", "format"), &Image::create_empty);
+ #endif
+ 	ClassDB::bind_static_method("Image", D_METHOD("create_empty", "width", "height", "use_mipmaps", "format"), &Image::create_empty);
+--- a/modules/gdscript/gdscript_utility_functions.cpp
++++ b/modules/gdscript/gdscript_utility_functions.cpp
+@@ -329,6 +329,8 @@
+ 		}
+ 	}
+ 
++#endif
++#if !defined(DISABLE_DEPRECATED) || defined(__3DS__)
+ 	static inline void Color8(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {
+ 		DEBUG_VALIDATE_ARG_COUNT(3, 4);
+ 		DEBUG_VALIDATE_ARG_TYPE(0, Variant::INT);
+@@ -580,6 +582,8 @@
+ #ifndef DISABLE_DEPRECATED
+ 	REGISTER_FUNC( inst_to_dict,   false, RET(DICTIONARY),    ARGS( ARG("instance", OBJECT)         ), false, varray(     ));
+ 	REGISTER_FUNC( dict_to_inst,   false, RET(OBJECT),        ARGS( ARG("dictionary", DICTIONARY)   ), false, varray(     ));
++#endif
++#if !defined(DISABLE_DEPRECATED) || defined(__3DS__)
+ 	REGISTER_FUNC( Color8,         true,  RET(COLOR),         ARGS( ARG("r8", INT), ARG("g8", INT),
+ 																	ARG("b8", INT), ARG("a8", INT)  ), false, varray( 255 ));
+ #endif // DISABLE_DEPRECATED
+--- a/modules/gdscript/gdscript_parser.h
++++ b/modules/gdscript/gdscript_parser.h
+@@ -135,8 +135,31 @@
+ 		String script_path;
+ 		ClassNode *class_type = nullptr;
+ 
+-		MethodInfo method_info; // For callable/signals.
+-		HashMap<StringName, int64_t> enum_values; // For enums.
++#ifdef TOOLS_ENABLED
++		MethodInfo method_info; // Used by editor completion.
++#endif
++		// A type is embedded in every syntax node. Allocate a map only
++		// when the analyzer actually inserts an enum member.
++		class EnumValues {
++			using Map = HashMap<StringName, int64_t>;
++			Vector<Map> storage;
++			const Map &read() const {
++				static const Map empty;
++				return storage.is_empty() ? empty : storage[0];
++			}
++		public:
++			bool has(const StringName &p_key) const { return read().has(p_key); }
++			auto begin() const { return read().begin(); }
++			auto end() const { return read().end(); }
++			const int64_t &operator[](const StringName &p_key) const { return read()[p_key]; }
++			int64_t &operator[](const StringName &p_key) {
++				if (storage.is_empty()) {
++					storage.resize(1);
++				}
++				return storage.write[0][p_key];
++			}
++		};
++		EnumValues enum_values;
+ 
+ 		_FORCE_INLINE_ bool is_set() const { return kind != RESOLVING && kind != UNRESOLVED; }
+ 		_FORCE_INLINE_ bool is_resolving() const { return kind == RESOLVING; }
+@@ -246,7 +269,9 @@
+ 			script_type = p_other.script_type;
+ 			script_path = p_other.script_path;
+ 			class_type = p_other.class_type;
++#ifdef TOOLS_ENABLED
+ 			method_info = p_other.method_info;
++#endif
+ 			enum_values = p_other.enum_values;
+ 			container_element_types = p_other.container_element_types;
+ 		}
+--- a/modules/gdscript/gdscript_analyzer.cpp
++++ b/modules/gdscript/gdscript_analyzer.cpp
+@@ -88,7 +88,9 @@
+ 	type.kind = GDScriptParser::DataType::BUILTIN;
+ 	type.builtin_type = Variant::CALLABLE;
+ 	type.is_constant = true;
++#ifdef TOOLS_ENABLED
+ 	type.method_info = p_info;
++#endif
+ 	return type;
+ }
+ 
+@@ -98,7 +100,9 @@
+ 	type.kind = GDScriptParser::DataType::BUILTIN;
+ 	type.builtin_type = Variant::SIGNAL;
+ 	type.is_constant = true;
++#ifdef TOOLS_ENABLED
+ 	type.method_info = p_info;
++#endif
+ 	return type;
+ }
+ 

@@ -39,6 +39,7 @@ if ! git apply --reverse --check "$project/tools/godot-start-performance.patch" 
     apply_patch_once start-performance
 fi
 apply_patch_once offline-boot
+apply_patch_once slim-parser
 mkdir -p platform/3ds/romfs
 python3 platform/3ds/smoke/make_pack.py platform/3ds/romfs/Game.pck --format 4
 scons platform=3ds target=template_release "devkitpro=$DEVKITPRO" -j"${JOBS:-8}"
