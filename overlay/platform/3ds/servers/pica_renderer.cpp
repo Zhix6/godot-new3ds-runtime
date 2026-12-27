@@ -52,7 +52,7 @@ struct CanvasTexture {
 	Tex3DS_SubTexture region = {};
 	uint64_t last_frame = 0;
 };
-CanvasTexture canvas_textures[8];
+CanvasTexture canvas_textures[32];
 CanvasTexture *uv_texture = nullptr;
 
 unsigned aligned_side(unsigned p_size) {
@@ -326,7 +326,23 @@ public:
 					C2D_DrawParams params = {};
 					params.pos = { box.position.x, box.position.y, box.size.x, box.size.y };
 					params.depth = 0.5f;
-					if (C2D_DrawImage({ &slot->texture, &slot->region }, &params, &tint)) {
+					Tex3DS_SubTexture region = slot->region;
+					if (rect.flags & CANVAS_RECT_REGION) {
+						const Vector2 size(slot->source->get_width(), slot->source->get_height());
+						const Vector2 first = rect.source.position / size;
+						const Vector2 last = rect.source.get_end() / size;
+						region.left = first.x;
+						region.right = last.x;
+						region.top = 1.0f - first.y;
+						region.bottom = 1.0f - last.y;
+					}
+					if (bool(rect.flags & CANVAS_RECT_FLIP_H) != (item->final_transform[0].x < 0)) {
+						SWAP(region.left, region.right);
+					}
+					if (bool(rect.flags & CANVAS_RECT_FLIP_V) != (item->final_transform[1].y < 0)) {
+						SWAP(region.top, region.bottom);
+					}
+					if (C2D_DrawImage({ &slot->texture, &region }, &params, &tint)) {
 						if (slot->region.width == 64 && slot->region.height == 64) {
 							canvas_probe_textures |= 1;
 						} else if (slot->region.width == 8 && slot->region.height == 8) {
@@ -472,7 +488,7 @@ void PicaFrame::enable_canvas() {
 		return;
 	}
 	C3D_FrameSync();
-	canvas_ready = C2D_Init(128);
+	canvas_ready = C2D_Init(1024);
 	canvas_mode = canvas_ready;
 	printf(canvas_ready ? "Canvas 2D: enabled\n" : "Canvas 2D: could not initialize\n");
 }

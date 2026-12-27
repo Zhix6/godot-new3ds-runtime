@@ -219,16 +219,36 @@ void pue_3ds_out_of_memory(size_t p_bytes, void *p_caller) {
 }
 
 int main(int argc, char *argv[]) {
-	const std::filesystem::path executable(argv[0]);
-	const bool game_probe = executable.stem() == "GodotPUE47";
+	// Direct 3DSX loaders may omit argv entirely. Identify the packaged
+	// application independently of the launcher's command line.
+	const char *launch_path = argc > 0 && argv && argv[0] ? argv[0] : "";
+	bool game_probe = std::filesystem::path(launch_path).stem() == "GodotPUE47";
+	bool menu_test = false;
+	if (R_SUCCEEDED(romfsInit())) {
+		menu_test = access("romfs:/menu.flag", F_OK) == 0;
+		game_probe = game_probe || menu_test || access("romfs:/pue.flag", F_OK) == 0;
+		romfsExit();
+	}
+	if (game_probe) {
+		launch_path = "sdmc:/3ds/GodotPUE47/GodotPUE47.3dsx";
+	} else if (!*launch_path) {
+		launch_path = "sdmc:/3ds/GodotUV47r4/GodotUV47r4.3dsx";
+	}
+	const std::filesystem::path executable(launch_path);
 	const char *sd_pack = game_probe ? "sdmc:/3ds/GodotPUE47/Game.pck" : "sdmc:/3ds/GodotUV47r4/Game.pck";
+	if (menu_test) {
+		sd_pack = "sdmc:/3ds/GodotPUE47/Menu.pck";
+	}
 	if (game_probe) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
 		PicaFrame::probe_log("SESSION PUE 4.7.1 deferred CTEX + AnimatedTexture");
 		boot_tick = osGetTime();
-		const int update = pue_update(true);
+		if (menu_test) {
+			PicaFrame::probe_log("TEST isolated menu; empty slots; updater off");
+		}
+		const int update = menu_test ? 1 : pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
 		log_main_stack();
 		log_heap_budget();
@@ -269,7 +289,7 @@ int main(int argc, char *argv[]) {
 	if (game_probe) {
 		PicaFrame::probe_log("GAME header accepted; entering Godot setup");
 	}
-	Error err = Main::setup(argv[0], sizeof(path) / sizeof(path[0]), (char **)path, true, pack);
+	Error err = Main::setup(launch_path, sizeof(path) / sizeof(path[0]), (char **)path, true, pack);
 	if (err != OK) {
 		if (game_probe) {
 			char message[96];

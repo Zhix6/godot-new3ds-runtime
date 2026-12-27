@@ -1,3 +1,9 @@
 /dist/
 __pycache__/
 *.pyc
+/tests/menu/*.pck
+/tests/menu/*.3dsx
+/tests/menu/menu_sky.png
+/tests/menu/*.log
+/tests/menu/.godot/
+/tests/menu/menu-romfs/

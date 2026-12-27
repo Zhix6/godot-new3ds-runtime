@@ -14,6 +14,7 @@
 #include "servers/pica_renderer.h"
 #include "frame_trace.h"
 #include <time.h>
+#include <malloc.h>
 
 class IP3DSOffline final : public IP {
 	static IP *create_offline() { return memnew(IP3DSOffline); }
@@ -83,6 +84,9 @@ void OS_3DS::run(bool p_game_probe) {
     }
 
     if (p_game_probe) {
+        if (gpu_initialized) {
+            PicaFrame::enable_canvas();
+        }
         PicaFrame::probe_log(gpu_initialized ? "GAME GPU initialized; initializing main loop" : "GAME GPU failed; initializing main loop");
     }
     main_loop->initialize();
@@ -173,8 +177,8 @@ void OS_3DS::run(bool p_game_probe) {
         const bool frame_started = PicaFrame::begin(clear);
         if (p_game_probe && frame_started && first_frame_submitted && !first_frame_logged) {
             char line[120];
-            snprintf(line, sizeof(line), "GAME first GPU frame completed; free app RAM: %llu bytes",
-                    static_cast<unsigned long long>(get_free_static_memory()));
+            snprintf(line, sizeof(line), "GAME first GPU frame completed; heap used: %lu bytes",
+                    static_cast<unsigned long>(mallinfo().uordblks));
             PicaFrame::probe_log(line);
             first_frame_logged = true;
         }

@@ -1,5 +1,30 @@
 # PUE 3DS experimental
 
+## Até onde chegou a versão 1.0.15b
+
+O [teste isolado de menu](../tests/menu/README.md) passou no Godot para
+PC e no Azahar 2127.1.1 em modo New 3DS. Ele executa os scripts compilados
+`title_screen.gd` e `save_slots_menu.gd` do pacote local. O projeto de
+teste controla a transição entre telas. A sequência automática abriu os
+slots, moveu o cursor do índice 0 para 1, voltou ao título e reabriu no
+índice 0. O primeiro quadro no emulador registrou 58.273.296 bytes de heap
+em uso. O arquivo de erros estava vazio. Não houve medição sustentada de FPS.
+
+O início normal no Azahar montou o pacote de 1.509.210.768 bytes e chegou
+a `res://scenes/front/boot.tscn`. Durante o carregamento das dependências
+do autoload de configurações houve falha ao alocar 68 bytes aos 506,677 s,
+com 79.183.240 bytes em uso e arena de 90.132.480 bytes. A última entrada
+de script foi `stats/mon.gd`. Ainda falta identificar quais dependências
+podem ser carregadas só depois do título e repetir o início normal.
+O teste isolado não autoriza substituir a versão do console.
+
+Passaram também os testes de índice compacto (104.260 entradas), fluxo
+de tokens (584 scripts, 1.352.129 registros) e overflow. Os marcadores
+na RomFS distinguem o jogo do diagnóstico mesmo quando o emulador
+omite o caminho do executável.
+
+## Inicialização normal experimental
+
 Abra **PUE 3DS** no Homebrew Launcher. O arquivo deve manter o nome
 `/3ds/GodotPUE47/GodotPUE47.3dsx`. O executável de diagnóstico UV usa outra
 pasta e não consulta o servidor.

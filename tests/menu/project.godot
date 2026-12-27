@@ -1,0 +1,13 @@
+config_version=5
+[application]
+config/name="PUE Menu Test"
+run/main_scene="res://menu_test.tscn"
+[autoload]
+Audio="*res://menu_audio.gd"
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+[rendering]
+renderer/rendering_method="gl_compatibility"
