@@ -7,6 +7,8 @@
 #include "servers/display/display_server.h"
 #include <sys/resource.h>
 #include <filesystem>
+#include <malloc.h>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <unistd.h>
@@ -88,6 +90,44 @@ static void wait_for_start() {
 	}
 }
 
+// Keep enough space for libctru and a short log even on an exhausted heap.
+static bool game_diagnostics = false;
+static void *emergency_space = nullptr;
+
+void pue_3ds_checkpoint(const char *p_stage, const String &p_path) {
+	if (!game_diagnostics) {
+		return;
+	}
+	const struct mallinfo heap = mallinfo();
+	char line[216];
+	snprintf(line, sizeof(line), "MEM used=%lu arena=%lu %s %.140s",
+			static_cast<unsigned long>(heap.uordblks), static_cast<unsigned long>(heap.arena),
+			p_stage, p_path.utf8().get_data());
+	PicaFrame::probe_log(line);
+}
+
+void pue_3ds_out_of_memory(size_t p_bytes, void *p_caller) {
+	if (!game_diagnostics) {
+		return;
+	}
+	static bool reporting = false;
+	if (__atomic_exchange_n(&reporting, true, __ATOMIC_ACQ_REL)) {
+		_Exit(EXIT_FAILURE);
+	}
+	free(emergency_space);
+	const struct mallinfo heap = mallinfo();
+	char line[160];
+	snprintf(line, sizeof(line), "OOM requested=%lu caller=%p used=%lu arena=%lu",
+			static_cast<unsigned long>(p_bytes), p_caller,
+			static_cast<unsigned long>(heap.uordblks), static_cast<unsigned long>(heap.arena));
+	PicaFrame::probe_log(line);
+	puts("Memoria insuficiente. START para sair.");
+	wait_for_start();
+	gfxExit();
+	// Do not run destructors on a partially constructed Godot instance.
+	_Exit(EXIT_FAILURE);
+}
+
 int main(int argc, char *argv[]) {
 	const std::filesystem::path executable(argv[0]);
 	const bool game_probe = executable.stem() == "GodotPUE47";
@@ -96,11 +136,13 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 UTF8 pack + updater");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 compact index + token stream");
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
 		log_main_stack();
 		log_heap_budget();
+		emergency_space = malloc(64 * 1024);
+		game_diagnostics = true;
 	}
 	const char *pack = "romfs:/Game.pck";
 	if (game_probe || access(sd_pack, F_OK) == 0) {
@@ -147,6 +189,7 @@ int main(int argc, char *argv[]) {
 	printf("PCK loaded: %s\n", pack);
 	if (game_probe) {
 		PicaFrame::probe_log("GAME package mounted; entering Main::start");
+		pue_3ds_checkpoint("mounted", String());
 	}
 	if (Main::start() == EXIT_SUCCESS) {
 		if (game_probe) {
@@ -160,6 +203,8 @@ int main(int argc, char *argv[]) {
 	}
 	PicaFrame::probe_log("EXIT cleaning up Godot");
 	Main::cleanup();
+	game_diagnostics = false;
+	free(emergency_space);
 	printf("Exit code : %d\n", os.get_exit_code());
 	gfxExit();
 	return os.get_exit_code();

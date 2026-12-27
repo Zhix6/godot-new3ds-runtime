@@ -21,11 +21,20 @@ export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 export PATH="$DEVKITPRO/tools/bin:$PATH"
 cp -R "$project/overlay/." "$engine/"
 cd "$engine"
-for patch in "$project/tools/godot-file-logger.patch" "$project/tools/godot-tokenizer.patch" "$project/tools/godot-pack-memory.patch"; do
+apply_patch_once() {
+    local patch="$project/tools/godot-$1.patch"
     if ! git apply --reverse --check "$patch" 2>/dev/null; then
         git apply "$patch"
     fi
-done
+}
+apply_patch_once file-logger
+# compact-boot changes context in both preceding patches. Accept clean
+# engine trees, the previous release and already updated builds.
+if ! git apply --reverse --check "$project/tools/godot-compact-boot.patch" 2>/dev/null; then
+    apply_patch_once tokenizer
+    apply_patch_once pack-memory
+    apply_patch_once compact-boot
+fi
 mkdir -p platform/3ds/romfs
 python3 platform/3ds/smoke/make_pack.py platform/3ds/romfs/Game.pck --format 4
 scons platform=3ds target=template_release "devkitpro=$DEVKITPRO" -j"${JOBS:-8}"

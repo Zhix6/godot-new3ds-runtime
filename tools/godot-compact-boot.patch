@@ -1,0 +1,637 @@
+--- a/core/io/file_access_pack.cpp
++++ b/core/io/file_access_pack.cpp
+@@ -34,7 +34,120 @@
+ #include "core/io/file_access_patched.h"
+ #include "core/object/script_language.h"
+ #include "core/os/os.h"
++#include "core/templates/paged_array.h"
+ #include "core/version.h"
++
++// The main archive has many small files. Store its ordinary entries in
++// stable pages, without a heap allocation or shared Strings per file.
++// Additional packs and unusual entries keep the full PackedFile path.
++struct PackedData::CompactIndex {
++	struct Entry {
++		uint8_t key[16];
++		uint8_t md5[16];
++		uint32_t offset;
++		uint32_t size;
++		uint32_t next;
++	};
++	static_assert(sizeof(PathMD5) == 16 && sizeof(Entry) == 44);
++	static constexpr uint32_t BUCKETS = 65536;
++
++	String pack;
++	PackedSourcePCK *source;
++	PagedArrayPool<Entry> pool{ 1024 };
++	PagedArray<Entry> entries;
++	// One-based links so that 0 denotes the end of a chain.
++	uint32_t buckets[BUCKETS] = {};
++	uint32_t free_head = 0;
++
++	CompactIndex(const String &p_pack, PackedSourcePCK *p_source) :
++			pack(p_pack), source(p_source) {
++		entries.set_page_pool(&pool);
++	}
++
++	bool accepts(const PackedFile &p_file) const {
++		return p_file.src == source && p_file.pack == pack &&
++				!p_file.encrypted && !p_file.bundle && !p_file.delta && p_file.salt.is_empty() &&
++				p_file.offset <= UINT32_MAX && p_file.size <= UINT32_MAX;
++	}
++
++	Entry *find(const PathMD5 &p_key) {
++		uint32_t id = buckets[p_key.a & (BUCKETS - 1)];
++		while (id) {
++			Entry &entry = entries[id - 1];
++			if (memcmp(entry.key, &p_key, sizeof(entry.key)) == 0) {
++				return &entry;
++			}
++			id = entry.next;
++		}
++		return nullptr;
++	}
++
++	void erase(const PathMD5 &p_key) {
++		uint32_t *link = &buckets[p_key.a & (BUCKETS - 1)];
++		while (*link) {
++			uint32_t id = *link;
++			Entry &entry = entries[id - 1];
++			if (memcmp(entry.key, &p_key, sizeof(entry.key)) == 0) {
++				*link = entry.next;
++				entry.next = free_head;
++				free_head = id;
++				return;
++			}
++			link = &entry.next;
++		}
++	}
++
++	void insert(const PathMD5 &p_key, const PackedFile &p_file) {
++		uint32_t &head = buckets[p_key.a & (BUCKETS - 1)];
++		Entry entry;
++		memcpy(entry.key, &p_key, sizeof(entry.key));
++		memcpy(entry.md5, p_file.md5, sizeof(entry.md5));
++		entry.offset = uint32_t(p_file.offset);
++		entry.size = uint32_t(p_file.size);
++		entry.next = head;
++		if (free_head) {
++			head = free_head;
++			Entry &slot = entries[head - 1];
++			free_head = slot.next;
++			slot = entry;
++		} else {
++			entries.push_back(entry);
++			head = uint32_t(entries.size());
++		}
++	}
++};
++
++int64_t PackedData::get_size(const String &p_path) {
++	PathMD5 key = _get_simplified_path(p_path);
++	if (CompactIndex::Entry *entry = compact ? compact->find(key) : nullptr) {
++		return entry->offset ? int64_t(entry->size) : -1;
++	}
++	PackedFile *file = files.getptr(key);
++	return file && file->offset ? int64_t(file->size) : -1;
++}
++
++Ref<FileAccess> PackedData::try_open_path(const String &p_path, const Vector<uint8_t> &p_decryption_key) {
++	PathMD5 key = _get_simplified_path(p_path);
++	if (CompactIndex::Entry *entry = compact ? compact->find(key) : nullptr) {
++		PackedFile file{};
++		file.pack = compact->pack;
++		file.src = compact->source;
++		file.offset = entry->offset;
++		file.size = entry->size;
++		memcpy(file.md5, entry->md5, sizeof(file.md5));
++		return file.src->get_file(p_path, &file, p_decryption_key);
++	}
++	PackedFile *file = files.getptr(key);
++	if (!file) {
++		return nullptr;
++	}
++	return file->src->get_file(p_path, file, p_decryption_key);
++}
++
++bool PackedData::has_path(const String &p_path) {
++	PathMD5 key = _get_simplified_path(p_path);
++	return (compact && compact->find(key)) || files.has(key);
++}
+ 
+ Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key) {
+ 	for (int i = 0; i < sources.size(); i++) {
+@@ -50,7 +163,7 @@
+ 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
+ 	PathMD5 pmd5(simplified_path.md5_buffer());
+ 
+-	bool exists = files.has(pmd5);
++	bool exists = (compact && compact->find(pmd5)) || files.has(pmd5);
+ 
+ 	PackedFile pf;
+ 	pf.encrypted = p_encrypted;
+@@ -68,7 +181,17 @@
+ 	if (p_delta) {
+ 		delta_patches[pmd5].push_back(pf);
+ 	} else if (!exists || p_replace_files) {
+-		files[pmd5] = pf;
++		if (exists) {
++			if (compact) {
++				compact->erase(pmd5);
++			}
++			files.erase(pmd5);
++		}
++		if (compact && compact->accepts(pf)) {
++			compact->insert(pmd5, pf);
++		} else {
++			files[pmd5] = pf;
++		}
+ 		delta_patches.erase(pmd5);
+ 	}
+ 
+@@ -94,7 +217,11 @@
+ 		String filename = simplified_path.get_file();
+ 		// Don't add as a file if the path points to a directory.
+ 		if (!filename.is_empty()) {
+-			cd->files.insert(filename.utf8());
++			const CharString bytes = filename.utf8();
++			const int pos = cd->names.size();
++			ERR_FAIL_COND(bytes.length() >= INT32_MAX - pos);
++			ERR_FAIL_COND(cd->names.resize(pos + bytes.length() + 1) != OK);
++			memcpy(cd->names.ptrw() + pos, bytes.get_data(), bytes.length() + 1);
+ 		}
+ 	}
+ }
+@@ -102,7 +229,7 @@
+ void PackedData::remove_path(const String &p_path) {
+ 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
+ 	PathMD5 pmd5(simplified_path.md5_buffer());
+-	if (!files.has(pmd5)) {
++	if (!(compact && compact->find(pmd5)) && !files.has(pmd5)) {
+ 		return;
+ 	}
+ 
+@@ -121,8 +248,22 @@
+ 		}
+ 	}
+ 
+-	cd->files.erase(simplified_path.get_file().utf8());
+-
++	const CharString filename = simplified_path.get_file().utf8();
++	for (int pos = 0; pos < cd->names.size();) {
++		const char *name = cd->names.ptr() + pos;
++		const int next = pos + strlen(name) + 1;
++		if (strcmp(name, filename.get_data()) == 0) {
++			char *names = cd->names.ptrw();
++			memmove(names + pos, names + next, cd->names.size() - next);
++			cd->names.resize(cd->names.size() - (next - pos));
++			break;
++		}
++		pos = next;
++	}
++
++	if (compact) {
++		compact->erase(pmd5);
++	}
+ 	files.erase(pmd5);
+ }
+ 
+@@ -135,6 +276,9 @@
+ uint8_t *PackedData::get_file_hash(const String &p_path) {
+ 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
+ 	PathMD5 pmd5(simplified_path.md5_buffer());
++	if (CompactIndex::Entry *entry = compact ? compact->find(pmd5) : nullptr) {
++		return entry->md5;
++	}
+ 	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = files.find(pmd5);
+ 	if (!E) {
+ 		return nullptr;
+@@ -172,8 +316,10 @@
+ }
+ 
+ void PackedData::_get_file_paths(PackedDir *p_dir, const String &p_parent_dir, HashSet<String> &r_paths) const {
+-	for (const CharString &E : p_dir->files) {
+-		r_paths.insert(p_parent_dir.path_join(String::utf8(E.get_data())));
++	for (int pos = 0; pos < p_dir->names.size();) {
++		const char *name = p_dir->names.ptr() + pos;
++		r_paths.insert(p_parent_dir.path_join(String::utf8(name)));
++		pos += strlen(name) + 1;
+ 	}
+ 
+ 	for (const KeyValue<String, PackedDir *> &E : p_dir->subdirs) {
+@@ -182,6 +328,10 @@
+ }
+ 
+ void PackedData::clear() {
++	if (compact) {
++		memdelete(compact);
++		compact = nullptr;
++	}
+ 	files.clear();
+ 	delta_patches.clear();
+ 	_free_packed_dirs(root);
+@@ -203,6 +353,9 @@
+ }
+ 
+ PackedData::~PackedData() {
++	if (compact) {
++		memdelete(compact);
++	}
+ 	if (singleton == this) {
+ 		singleton = nullptr;
+ 	}
+@@ -349,6 +502,11 @@
+ 		f = fae;
+ 	}
+ 
++	PackedData *data = PackedData::get_singleton();
++	if (!data->compact && file_count >= 4096 && !sparse_bundle && !enc_directory) {
++		data->compact = memnew(PackedData::CompactIndex(p_path, this));
++	}
++
+ 	for (int i = 0; i < file_count; i++) {
+ 		uint32_t sl = f->get_32();
+ 		CharString cs;
+@@ -587,14 +745,11 @@
+ 
+ Error DirAccessPack::list_dir_begin() {
+ 	list_dirs.clear();
+-	list_files.clear();
++	name_pos = 0;
++	file_names = current->names;
+ 
+ 	for (const KeyValue<String, PackedData::PackedDir *> &E : current->subdirs) {
+ 		list_dirs.push_back(E.key);
+-	}
+-
+-	for (const CharString &E : current->files) {
+-		list_files.push_back(String::utf8(E.get_data()));
+ 	}
+ 
+ 	return OK;
+@@ -606,11 +761,11 @@
+ 		String d = list_dirs.front()->get();
+ 		list_dirs.pop_front();
+ 		return d;
+-	} else if (list_files.size()) {
++	} else if (name_pos < file_names.size()) {
+ 		cdir = false;
+-		String f = list_files.front()->get();
+-		list_files.pop_front();
+-		return f;
++		const char *name = file_names.ptr() + name_pos;
++		name_pos += strlen(name) + 1;
++		return String::utf8(name);
+ 	} else {
+ 		return String();
+ 	}
+@@ -626,7 +781,8 @@
+ 
+ void DirAccessPack::list_dir_end() {
+ 	list_dirs.clear();
+-	list_files.clear();
++	file_names.clear();
++	name_pos = 0;
+ }
+ 
+ int DirAccessPack::get_drive_count() {
+@@ -718,7 +874,14 @@
+ 	if (!pd) {
+ 		return false;
+ 	}
+-	return pd->files.has(p_file.get_file().utf8());
++	String path = p_file.get_file();
++	if (path.is_empty()) {
++		return false;
++	}
++	for (; pd->parent; pd = pd->parent) {
++		path = pd->name.path_join(path);
++	}
++	return PackedData::get_singleton()->has_path("res://" + path);
+ }
+ 
+ bool DirAccessPack::dir_exists(String p_dir) {
+--- a/core/io/file_access_pack.h
++++ b/core/io/file_access_pack.h
+@@ -65,6 +65,7 @@
+ 	friend class FileAccessPack;
+ 	friend class DirAccessPack;
+ 	friend class PackSource;
++	friend class PackedSourcePCK;
+ 
+ public:
+ 	struct PackedFile {
+@@ -84,10 +85,8 @@
+ 		PackedDir *parent = nullptr;
+ 		String name;
+ 		HashMap<String, PackedDir *> subdirs;
+-		struct FileNameHasher {
+-			static uint32_t hash(const CharString &p_name) { return p_name.hash(); }
+-		};
+-		HashSet<CharString, FileNameHasher> files;
++		// NUL-terminated UTF-8 names in insertion order, shared with iterators.
++		Vector<char> names;
+ 	};
+ 
+ 	struct PathMD5 {
+@@ -110,6 +109,8 @@
+ 		}
+ 	};
+ 
++	struct CompactIndex;
++	CompactIndex *compact = nullptr;
+ 	HashMap<PathMD5, PackedFile, PathMD5> files;
+ 	HashMap<PathMD5, Vector<PackedFile>, PathMD5> delta_patches;
+ 
+@@ -149,10 +150,10 @@
+ 
+ 	void clear();
+ 
+-	_FORCE_INLINE_ Ref<FileAccess> try_open_path(const String &p_path, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
+-	_FORCE_INLINE_ bool has_path(const String &p_path);
+-
+-	_FORCE_INLINE_ int64_t get_size(const String &p_path);
++	Ref<FileAccess> try_open_path(const String &p_path, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
++	bool has_path(const String &p_path);
++
++	int64_t get_size(const String &p_path);
+ 
+ 	_FORCE_INLINE_ Ref<DirAccess> try_open_directory(const String &p_path);
+ 	_FORCE_INLINE_ bool has_directory(const String &p_path);
+@@ -233,30 +234,6 @@
+ 
+ 	FileAccessPack(const String &p_path, const PackedData::PackedFile &p_file, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
+ };
+-
+-int64_t PackedData::get_size(const String &p_path) {
+-	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = files.find(_get_simplified_path(p_path));
+-	if (!E) {
+-		return -1; // File not found.
+-	}
+-	if (E->value.offset == 0) {
+-		return -1; // File was erased.
+-	}
+-	return E->value.size;
+-}
+-
+-Ref<FileAccess> PackedData::try_open_path(const String &p_path, const Vector<uint8_t> &p_decryption_key) {
+-	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = files.find(_get_simplified_path(p_path));
+-	if (!E) {
+-		return nullptr; // Not found.
+-	}
+-
+-	return E->value.src->get_file(p_path, &E->value, p_decryption_key);
+-}
+-
+-bool PackedData::has_path(const String &p_path) {
+-	return files.has(_get_simplified_path(p_path));
+-}
+ 
+ bool PackedData::has_directory(const String &p_path) {
+ 	Ref<DirAccess> da = try_open_directory(p_path);
+@@ -272,7 +249,8 @@
+ 	PackedData::PackedDir *current;
+ 
+ 	List<String> list_dirs;
+-	List<String> list_files;
++	Vector<char> file_names;
++	int name_pos = 0;
+ 	bool cdir = false;
+ 
+ 	PackedData::PackedDir *_find_dir(const String &p_dir);
+--- a/core/os/memory.cpp
++++ b/core/os/memory.cpp
+@@ -39,6 +39,15 @@
+ 
+ #include <cstdlib>
+ 
++#ifdef __3DS__
++// Error reporting may allocate ScriptBacktrace objects. Never recurse into it
++// from a failed allocation while the 3DS runtime is bootstrapping.
++extern void pue_3ds_out_of_memory(size_t p_bytes, void *p_caller);
++#define PUE_CHECK_ALLOC(ptr) do { if (!(ptr) && p_bytes > 0) { pue_3ds_out_of_memory(p_bytes, __builtin_return_address(0)); } } while (false)
++#else
++#define PUE_CHECK_ALLOC(ptr) ((void)0)
++#endif
++
+ #ifdef DEBUG_ENABLED
+ static SafeNumeric<uint64_t> _current_mem_usage;
+ static SafeNumeric<uint64_t> _max_mem_usage;
+@@ -57,6 +66,7 @@
+ 
+ 	void *p1, *p2;
+ 	if ((p1 = (void *)malloc(p_bytes + p_alignment - 1 + sizeof(uint32_t))) == nullptr) {
++		PUE_CHECK_ALLOC(p1);
+ 		return nullptr;
+ 	}
+ 	GodotProfileAlloc(p1, p_bytes + p_alignment - 1 + sizeof(uint32_t));
+@@ -101,6 +111,7 @@
+ 		mem = malloc(p_bytes + (prepad ? DATA_OFFSET : 0));
+ 	}
+ 
++	PUE_CHECK_ALLOC(mem);
+ 	ERR_FAIL_NULL_V(mem, nullptr);
+ 	GodotProfileAlloc(mem, p_bytes + (prepad ? DATA_OFFSET : 0));
+ 
+@@ -158,6 +169,7 @@
+ 
+ 			GodotProfileFree(mem);
+ 			mem = (uint8_t *)realloc(mem, p_bytes + DATA_OFFSET);
++			PUE_CHECK_ALLOC(mem);
+ 			ERR_FAIL_NULL_V(mem, nullptr);
+ 			GodotProfileAlloc(mem, p_bytes + DATA_OFFSET);
+ 
+@@ -171,6 +183,7 @@
+ 		GodotProfileFree(mem);
+ 		mem = (uint8_t *)realloc(mem, p_bytes);
+ 
++		PUE_CHECK_ALLOC(mem);
+ 		ERR_FAIL_COND_V(mem == nullptr && p_bytes > 0, nullptr);
+ 		GodotProfileAlloc(mem, p_bytes);
+ 
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -1027,7 +1027,7 @@
+  *   in help, it's a bit messy and should be globalized with the setup() parsing somehow.
+  */
+ 
+-Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_phase) {
++Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_phase, const char *p_platform_main_pack) {
+ 	GodotProfileZone("setup");
+ 	Thread::make_main_thread();
+ 	set_current_thread_safe_for_nodes(true);
+@@ -1114,7 +1114,7 @@
+ #endif
+ 	bool skip_breakpoints = false;
+ 	bool ignore_error_breaks = false;
+-	String main_pack;
++	String main_pack = p_platform_main_pack ? String::utf8(p_platform_main_pack) : String();
+ 	bool quiet_stdout = false;
+ 	int separate_thread_render = -1; // Tri-state: -1 = not set, 0 = false, 1 = true.
+ 
+@@ -2504,9 +2504,16 @@
+ 	}
+ #endif
+ 
++#ifdef __3DS__
++	renderer_hints = "3ds";
++	default_renderer_mobile = "3ds";
++#endif
+ 	if (!rendering_method.is_empty()) {
+ 		if (rendering_method != "forward_plus" &&
+ 				rendering_method != "mobile" &&
++#ifdef __3DS__
++				rendering_method != "3ds" &&
++#endif
+ 				rendering_method != "gl_compatibility" &&
+ 				rendering_method != "dummy") {
+ 			OS::get_singleton()->print("Unknown rendering method '%s', aborting.\nValid options are ",
+@@ -2592,6 +2599,11 @@
+ 		// Now validate whether the selected driver matches with the renderer.
+ 		bool valid_combination = false;
+ 		Vector<String> available_drivers;
++#ifdef __3DS__
++		if (rendering_method == "3ds") {
++			available_drivers.push_back("3ds");
++		}
++#endif
+ 		if (rendering_method == "forward_plus" || rendering_method == "mobile") {
+ #ifdef VULKAN_ENABLED
+ 			available_drivers.push_back("vulkan");
+--- a/modules/gdscript/gdscript.cpp
++++ b/modules/gdscript/gdscript.cpp
+@@ -817,6 +817,11 @@
+ 		err = parser.parse(source, path, false);
+ 	}
+ 	if (err) {
++		// Buffer validation and allocation can fail before parsing any line.
++		if (parser.get_errors().is_empty()) {
++			reloading = false;
++			return err;
++		}
+ 		if (EngineDebugger::is_active()) {
+ 			GDScriptLanguage::get_singleton()->debug_break_parse(_get_debug_path(), parser.get_errors().front()->get().start_line, "Parser Error: " + parser.get_errors().front()->get().message);
+ 		}
+@@ -830,6 +835,10 @@
+ 	err = analyzer.analyze();
+ 
+ 	if (err) {
++		if (parser.get_errors().is_empty()) {
++			reloading = false;
++			return err;
++		}
+ 		if (EngineDebugger::is_active()) {
+ 			GDScriptLanguage::get_singleton()->debug_break_parse(_get_debug_path(), parser.get_errors().front()->get().start_line, "Parser Error: " + parser.get_errors().front()->get().message);
+ 		}
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -83,6 +83,10 @@
+ 				String remapped_path = ResourceLoader::path_remap(path);
+ 				if (remapped_path.has_extension("gdc")) {
+ 					Vector<uint8_t> tokens = GDScriptCache::get_binary_tokens(remapped_path);
++					if (tokens.is_empty()) {
++						result = ERR_FILE_CANT_READ;
++						return result;
++					}
+ 					source_hash = hash_djb2_buffer(tokens.ptr(), tokens.size());
+ 					result = get_parser()->parse_binary(tokens, path);
+ 				} else {
+@@ -295,7 +299,9 @@
+ 	ERR_FAIL_COND_V_MSG(err != OK, buffer, "Failed to open binary GDScript file '" + p_path + "'.");
+ 
+ 	uint64_t len = f->get_length();
+-	buffer.resize(len);
++	if (len < 12 || len > INT32_MAX || buffer.resize(len) != OK) {
++		return Vector<uint8_t>();
++	}
+ 	uint64_t read = f->get_buffer(buffer.ptrw(), buffer.size());
+ 	ERR_FAIL_COND_V_MSG(read != len, Vector<uint8_t>(), "Failed to read binary GDScript file '" + p_path + "'.");
+ 
+--- a/modules/gdscript/gdscript_tokenizer_buffer.cpp
++++ b/modules/gdscript/gdscript_tokenizer_buffer.cpp
+@@ -137,6 +137,8 @@
+ }
+ 
+ Error GDScriptTokenizerBuffer::set_code_buffer(const Vector<uint8_t> &p_buffer) {
++	token_total = 0;
++	current = 0;
+ 	const uint8_t *buf = p_buffer.ptr();
+ 	ERR_FAIL_COND_V(p_buffer.size() < 12 || p_buffer[0] != 'G' || p_buffer[1] != 'D' || p_buffer[2] != 'S' || p_buffer[3] != 'C', ERR_INVALID_DATA);
+ 
+@@ -237,24 +239,22 @@
+ 		token_columns[token_index] = column;
+ 	}
+ 
+-	if (tokens.resize(token_count) != OK) {
+-		return ERR_OUT_OF_MEMORY;
+-	}
++	// Check all records before exposing the stream. Retain the backing vector
++	// by reference and construct only the token currently requested by scan().
++	const uint8_t *token_start = b;
+ 	for (uint32_t i = 0; i < token_count; i++) {
+ 		ERR_FAIL_COND_V(total_len < 5, ERR_INVALID_DATA);
+-		int token_len = 5;
+-		if ((*b) & TOKEN_BYTE_MASK) {
+-			token_len = 8;
+-		}
++		const int token_len = (*b & TOKEN_BYTE_MASK) ? 8 : 5;
+ 		ERR_FAIL_COND_V(total_len < token_len, ERR_INVALID_DATA);
+-		Token token = _binary_to_token(b);
++		ERR_FAIL_COND_V((*b & TOKEN_MASK) >= Token::TK_MAX, ERR_INVALID_DATA);
+ 		b += token_len;
+-		ERR_FAIL_INDEX_V(token.type, Token::TK_MAX, ERR_INVALID_DATA);
+-		tokens.write[i] = token;
+ 		total_len -= token_len;
+ 	}
+ 
+-	ERR_FAIL_COND_V(total_len > 0, ERR_INVALID_DATA);
++	ERR_FAIL_COND_V(total_len != 0, ERR_INVALID_DATA);
++	token_storage = decompressed_size == 0 ? p_buffer : contents;
++	token_pos = uint32_t(token_start - token_storage.ptr());
++	token_total = int(token_count);
+ 
+ 	return OK;
+ }
+@@ -435,7 +435,7 @@
+ 
+ GDScriptTokenizer::Token GDScriptTokenizerBuffer::scan() {
+ 	// Add final newline.
+-	if (current >= tokens.size() && !last_token_was_newline) {
++	if (current >= token_total && !last_token_was_newline) {
+ 		Token newline;
+ 		newline.type = Token::NEWLINE;
+ 		newline.start_line = current_line;
+@@ -461,7 +461,7 @@
+ 		return dedent;
+ 	}
+ 
+-	if (current >= tokens.size()) {
++	if (current >= token_total) {
+ 		if (!indent_stack.is_empty()) {
+ 			pending_indents -= indent_stack.size();
+ 			indent_stack.clear();
+@@ -510,6 +510,8 @@
+ 
+ 	last_token_was_newline = false;
+ 
+-	Token token = tokens[current++];
+-	return token;
+-}
++	const uint8_t *record = token_storage.ptr() + token_pos;
++	token_pos += (*record & TOKEN_BYTE_MASK) ? 8 : 5;
++	current++;
++	return _binary_to_token(record);
++}
+--- a/modules/gdscript/gdscript_tokenizer_buffer.h
++++ b/modules/gdscript/gdscript_tokenizer_buffer.h
+@@ -49,7 +49,9 @@
+ 	Vector<int> continuation_lines;
+ 	HashMap<int, int> token_lines;
+ 	HashMap<int, int> token_columns;
+-	Vector<Token> tokens;
++	Vector<uint8_t> token_storage;
++	uint32_t token_pos = 0;
++	int token_total = 0;
+ 	int current = 0;
+ 	uint32_t current_line = 1;
+ 
