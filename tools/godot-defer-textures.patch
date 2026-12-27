@@ -1,0 +1,136 @@
+--- a/scene/register_scene_types.cpp
++++ b/scene/register_scene_types.cpp
+@@ -169,7 +169,7 @@
+ #include "servers/display/display_server.h"
+ #include "servers/rendering/rendering_server.h"
+ 
+-#ifndef DISABLE_DEPRECATED
++#if !defined(DISABLE_DEPRECATED) || defined(__3DS__)
+ #include "scene/resources/animated_texture.h"
+ #endif
+ 
+@@ -972,7 +972,7 @@
+ 	GDREGISTER_CLASS(PlaceholderCubemap);
+ 	GDREGISTER_CLASS(PlaceholderCubemapArray);
+ 	GDREGISTER_CLASS(DPITexture);
+-#ifndef DISABLE_DEPRECATED
++#if !defined(DISABLE_DEPRECATED) || defined(__3DS__)
+ 	GDREGISTER_CLASS(AnimatedTexture);
+ #endif
+ 
+--- a/scene/resources/compressed_texture.cpp
++++ b/scene/resources/compressed_texture.cpp
+@@ -83,6 +83,34 @@
+ 		p_size_limit = 0;
+ 	}
+ 
++#ifdef __3DS__
++	// A script preload needs the resource identity and logical dimensions.
++	// Defer single-level CTEX pixels until the first RID or image request.
++	extern bool pue_3ds_game_boot();
++	if (pue_3ds_game_boot() && p_path.begins_with("res://") && f->get_length() >= 56) {
++		const uint64_t pos = f->get_position();
++		const uint32_t encoding = f->get_32();
++		const uint32_t width = f->get_16();
++		const uint32_t height = f->get_16();
++		const uint32_t levels = f->get_32();
++		const uint32_t pixel_format = f->get_32();
++		const uint32_t bytes = f->get_32();
++		if ((encoding == DATA_FORMAT_PNG || encoding == DATA_FORMAT_WEBP) && levels == 0 &&
++				width && height && r_width > 0 && r_height > 0 && pixel_format < Image::FORMAT_MAX) {
++			ERR_FAIL_COND_V(bytes < 12 || bytes > f->get_length() - f->get_position(), ERR_FILE_CORRUPT);
++			if (path_to_file.is_empty() && texture.is_null() && width * height > 4096) {
++				format = Image::Format(pixel_format);
++				image.unref();
++				return OK;
++			}
++			if (width * height >= 512 * 512) {
++				extern void pue_3ds_checkpoint(const char *, const String &);
++				pue_3ds_checkpoint("CTEX decode", p_path);
++			}
++		}
++		f->seek(pos);
++	}
++#endif
+ 	image = load_image_from_file(f, p_size_limit);
+ 
+ 	if (image.is_null() || image->is_empty()) {
+@@ -144,6 +172,14 @@
+ 		return err;
+ 	}
+ 
++#ifdef __3DS__
++	if (image.is_null()) {
++		w = lw;
++		h = lh;
++		path_to_file = p_path;
++		return OK;
++	}
++#endif
+ 	if (texture.is_valid()) {
+ 		RID new_texture = RS::get_singleton()->texture_2d_create(image);
+ 		RS::get_singleton()->texture_replace(texture, new_texture);
+@@ -209,6 +245,26 @@
+ }
+ 
+ RID CompressedTexture2D::get_rid() const {
++#ifdef __3DS__
++	if (texture.is_null() && !path_to_file.is_empty()) {
++		Ref<Image> image;
++		image.instantiate();
++		int lw, lh, limit;
++		bool detect_3d, normal, roughness;
++		// A stored path prevents a second deferral. Avoid emitting changed
++		// from a draw call or re-entering the resource loader.
++		Error err = const_cast<CompressedTexture2D *>(this)->_load_data(path_to_file, lw, lh, image, detect_3d, normal, roughness, limit);
++		if (err == OK && image.is_valid()) {
++			texture = RS::get_singleton()->texture_2d_create(image);
++			if (texture.is_valid()) {
++				RS::get_singleton()->texture_set_size_override(texture, w, h);
++				RS::get_singleton()->texture_set_path(texture, get_path().is_empty() ? path_to_file : get_path());
++			}
++		} else {
++			ERR_PRINT("Deferred CTEX decode failed: " + path_to_file);
++		}
++	}
++#endif
+ 	if (!texture.is_valid()) {
+ 		texture = RS::get_singleton()->texture_2d_placeholder_create();
+ 	}
+@@ -219,21 +275,21 @@
+ 	if ((w | h) == 0) {
+ 		return;
+ 	}
+-	RenderingServer::get_singleton()->canvas_item_add_texture_rect(p_canvas_item, Rect2(p_pos, Size2(w, h)), texture, false, p_modulate, p_transpose);
++	RenderingServer::get_singleton()->canvas_item_add_texture_rect(p_canvas_item, Rect2(p_pos, Size2(w, h)), get_rid(), false, p_modulate, p_transpose);
+ }
+ 
+ void CompressedTexture2D::draw_rect(RID p_canvas_item, const Rect2 &p_rect, bool p_tile, const Color &p_modulate, bool p_transpose) const {
+ 	if ((w | h) == 0) {
+ 		return;
+ 	}
+-	RenderingServer::get_singleton()->canvas_item_add_texture_rect(p_canvas_item, p_rect, texture, p_tile, p_modulate, p_transpose);
++	RenderingServer::get_singleton()->canvas_item_add_texture_rect(p_canvas_item, p_rect, get_rid(), p_tile, p_modulate, p_transpose);
+ }
+ 
+ void CompressedTexture2D::draw_rect_region(RID p_canvas_item, const Rect2 &p_rect, const Rect2 &p_src_rect, const Color &p_modulate, bool p_transpose, bool p_clip_uv) const {
+ 	if ((w | h) == 0) {
+ 		return;
+ 	}
+-	RenderingServer::get_singleton()->canvas_item_add_texture_rect_region(p_canvas_item, p_rect, texture, p_src_rect, p_modulate, p_transpose, p_clip_uv);
++	RenderingServer::get_singleton()->canvas_item_add_texture_rect_region(p_canvas_item, p_rect, get_rid(), p_src_rect, p_modulate, p_transpose, p_clip_uv);
+ }
+ 
+ bool CompressedTexture2D::has_alpha() const {
+@@ -241,6 +297,11 @@
+ }
+ 
+ Ref<Image> CompressedTexture2D::get_image() const {
++#ifdef __3DS__
++	if (texture.is_null() && !path_to_file.is_empty()) {
++		get_rid();
++	}
++#endif
+ 	if (texture.is_valid()) {
+ 		return RS::get_singleton()->texture_2d_get(texture);
+ 	} else {

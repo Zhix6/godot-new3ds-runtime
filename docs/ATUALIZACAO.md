@@ -142,3 +142,26 @@ O teste `python3 tools/test-overflow.py` usa g++ e simula a memória
 linear para conferir limites, cópia ao crescer e liberação. Verificar no
 hardware a sessão `noise + vorbis + crypto + overflow` e procurar erros
 novos após a amostra de 508 segundos da revisão anterior.
+
+### Texturas sob demanda
+
+Na revisão `3e809ed`, o último registro de compilação foi aos 537.339 ms.
+Os erros anteriores de Noise, Vorbis e Crypto não voltaram no log.
+Os scripts de terreno pediram `AnimatedTexture` e o alocador voltou a
+falhar ao solicitar 2.116.824 bytes. Quatro texturas têm dimensões
+compatíveis com esse tamanho em RGB8 mais o cabeçalho de 24 bytes.
+Essa coincidência não basta para identificar a origem da falha.
+
+O patch `godot-defer-textures.patch` registra a classe legada no 3DS.
+Durante o carregamento de recursos 2D ele mantém o caminho, o formato
+e as dimensões lógicas de CTEX PNG/WebP sem mipmaps acima de 4.096
+pixels. A primeira solicitação de imagem ou RID decodifica o conteúdo
+original. Isso pode deslocar uma pausa de carregamento para o primeiro
+desenho. A inspeção local de 45.867 cabeçalhos encontrou 39.542
+candidatos e nenhum comprimento inválido entre os formatos examinados.
+
+No hardware, verificar a sessão `deferred CTEX + AnimatedTexture`.
+Para imagens a partir de 262.144 pixels, procurar `CTEX decode`.
+Em caso de OOM, `linear_free` informa a memória linear disponível e
+`overflow` indica o tamanho do bloco de emergência em uso.
+Verificar também o primeiro desenho de terreno e a resposta do menu.

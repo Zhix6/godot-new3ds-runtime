@@ -45,6 +45,7 @@ apply_patch_once slim-parser
 apply_patch_once lazy-types
 apply_patch_once overflow
 apply_patch_once entropy
+apply_patch_once defer-textures
 mkdir -p platform/3ds/romfs
 python3 platform/3ds/smoke/make_pack.py platform/3ds/romfs/Game.pck --format 4
 scons platform=3ds target=template_release "devkitpro=$DEVKITPRO" -j"${JOBS:-8}"

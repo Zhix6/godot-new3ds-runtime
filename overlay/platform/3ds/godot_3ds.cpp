@@ -206,9 +206,10 @@ void pue_3ds_out_of_memory(size_t p_bytes, void *p_caller) {
 	free(emergency_space);
 	const struct mallinfo heap = mallinfo();
 	char line[160];
-	snprintf(line, sizeof(line), "OOM requested=%lu caller=%p used=%lu arena=%lu",
+	snprintf(line, sizeof(line), "OOM requested=%lu caller=%p used=%lu arena=%lu linear_free=%lu overflow=%lu",
 			static_cast<unsigned long>(p_bytes), p_caller,
-			static_cast<unsigned long>(heap.uordblks), static_cast<unsigned long>(heap.arena));
+			static_cast<unsigned long>(heap.uordblks), static_cast<unsigned long>(heap.arena),
+			static_cast<unsigned long>(linearSpaceFree()), overflow_block.load() ? static_cast<unsigned long>(overflow_size) : 0UL);
 	PicaFrame::probe_log(line);
 	puts("Memoria insuficiente. START para sair.");
 	wait_for_start();
@@ -225,7 +226,7 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 noise + vorbis + crypto + overflow");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 deferred CTEX + AnimatedTexture");
 		boot_tick = osGetTime();
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");
