@@ -99,3 +99,24 @@ de ferramentas e cria a tabela de enumeração sob demanda. A partida
 registra uma amostra a cada 32 etapas de script e aumenta a frequência
 acima de 76 MiB em uso. Validar a redução de memória e o resultado do
 carregamento pelos novos arquivos `boot-results.log` e `boot-errors.log`.
+
+### Memória na análise de dependências
+
+Na sessão completa da revisão `c62ec90` o pacote foi montado em 17.226 ms.
+A última amostra aos 298.304 ms indicou análise de `ui_kit.gd`. Depois,
+`CowData<char32_t>::_alloc_exact` falhou ao solicitar 164 bytes, com
+78.769.880 bytes ocupados e 90.972.112 na arena. A amostra não identifica
+qual script estava ativo na falha. A sessão seguinte parou de registrar
+após `settings.gd`. O arquivo de erros de script estava vazio.
+
+O patch `godot-lazy-types.patch` compartilha o tipo inicial imutável e
+aloca um tipo próprio quando o analisador escreve no nó. A análise de
+dependências reaproveita tokens binários de scripts empacotados já em
+memória e evita abrir novamente arquivos de remapeamento em consultas
+redundantes. A compilação e a verificação de tipos continuam ativas.
+
+No console, abrir PUE 3DS e aguardar a cena inicial. Procurar a sessão
+`lazy types + token reuse` em `/3ds/GodotPUE47/boot-results.log`,
+comparar os picos de memória nos mesmos scripts e conferir
+`boot-errors.log`. Só considerar a partida validada quando o menu
+original aparecer e responder aos controles.

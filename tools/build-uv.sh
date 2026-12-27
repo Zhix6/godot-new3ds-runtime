@@ -30,7 +30,9 @@ apply_patch_once() {
 apply_patch_once file-logger
 # compact-boot changes context in both preceding patches. Accept clean
 # engine trees, the previous release and already updated builds.
-if ! git apply --reverse --check "$project/tools/godot-start-performance.patch" 2>/dev/null; then
+# lazy-types replaces the parser entry point modified by start-performance.
+if ! git apply --reverse --check "$project/tools/godot-lazy-types.patch" 2>/dev/null &&
+   ! git apply --reverse --check "$project/tools/godot-start-performance.patch" 2>/dev/null; then
     if ! git apply --reverse --check "$project/tools/godot-compact-boot.patch" 2>/dev/null; then
         apply_patch_once tokenizer
         apply_patch_once pack-memory
@@ -40,6 +42,7 @@ if ! git apply --reverse --check "$project/tools/godot-start-performance.patch" 
 fi
 apply_patch_once offline-boot
 apply_patch_once slim-parser
+apply_patch_once lazy-types
 mkdir -p platform/3ds/romfs
 python3 platform/3ds/smoke/make_pack.py platform/3ds/romfs/Game.pck --format 4
 scons platform=3ds target=template_release "devkitpro=$DEVKITPRO" -j"${JOBS:-8}"

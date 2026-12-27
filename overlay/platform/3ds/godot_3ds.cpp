@@ -172,7 +172,7 @@ int main(int argc, char *argv[]) {
 		gfxInitDefault();
 		consoleInit(GFX_BOTTOM, nullptr);
 		PicaFrame::set_probe_log_path("sdmc:/3ds/GodotPUE47/boot-results.log");
-		PicaFrame::probe_log("SESSION PUE 4.7.1 compact parser + legacy image API");
+		PicaFrame::probe_log("SESSION PUE 4.7.1 lazy types + token reuse");
 		boot_tick = osGetTime();
 		const int update = pue_update(true);
 		PicaFrame::probe_log(update == 0 ? "UPDATE current" : update == 1 ? "UPDATE skipped" : "UPDATE offline or failed");

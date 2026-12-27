@@ -1,0 +1,273 @@
+--- a/modules/gdscript/gdscript_parser.h
++++ b/modules/gdscript/gdscript_parser.h
+@@ -30,4 +30,6 @@
+ 
+ #pragma once
++
++#include <memory>
+ 
+ #include "gdscript_cache.h"
+@@ -376,8 +378,22 @@
+ 		List<AnnotationNode *> annotations;
+ 
+-		DataType datatype;
+-
+-		virtual DataType get_datatype() const { return datatype; }
+-		virtual void set_datatype(const DataType &p_datatype) { datatype = p_datatype; }
++	private:
++		// Dependency trees often need only the interface. Keep the default
++		// type shared until analysis actually assigns a type to this node.
++		std::unique_ptr<DataType> datatype;
++
++	public:
++		const DataType &read_datatype() const {
++			static const DataType unresolved;
++			return datatype ? *datatype : unresolved;
++		}
++		DataType &write_datatype() {
++			if (!datatype) {
++				datatype = std::make_unique<DataType>();
++			}
++			return *datatype;
++		}
++		virtual DataType get_datatype() const { return read_datatype(); }
++		virtual void set_datatype(const DataType &p_datatype) { write_datatype() = p_datatype; }
+ 
+ 		virtual bool is_expression() const { return false; }
+--- a/modules/gdscript/gdscript_analyzer.cpp
++++ b/modules/gdscript/gdscript_analyzer.cpp
+@@ -1467,7 +1467,7 @@
+ 						push_error(vformat(R"(Getter "%s" not found.)", member.variable->getter_pointer->name), member.variable);
+ 					} else {
+-						GDScriptParser::DataType return_datatype = getter_function->datatype;
++						GDScriptParser::DataType return_datatype = getter_function->read_datatype();
+ 						if (getter_function->return_type != nullptr) {
+-							return_datatype = getter_function->return_type->datatype;
++							return_datatype = getter_function->return_type->read_datatype();
+ 							return_datatype.is_meta_type = false;
+ 						}
+@@ -1475,11 +1475,11 @@
+ 						if (getter_function->parameters.size() != 0 || return_datatype.has_no_type()) {
+ 							push_error(vformat(R"(Function "%s" cannot be used as getter because of its signature.)", getter_function->identifier->name), member.variable);
+-						} else if (!is_type_compatible(member.variable->datatype, return_datatype, true)) {
+-							push_error(vformat(R"(Function with return type "%s" cannot be used as getter for a property of type "%s".)", return_datatype.to_string(), member.variable->datatype.to_string()), member.variable);
++						} else if (!is_type_compatible(member.variable->read_datatype(), return_datatype, true)) {
++							push_error(vformat(R"(Function with return type "%s" cannot be used as getter for a property of type "%s".)", return_datatype.to_string(), member.variable->read_datatype().to_string()), member.variable);
+ 
+ 						} else {
+ 							has_valid_getter = true;
+ #ifdef DEBUG_ENABLED
+-							if (member.variable->datatype.builtin_type == Variant::INT && return_datatype.builtin_type == Variant::FLOAT) {
++							if (member.variable->read_datatype().builtin_type == Variant::INT && return_datatype.builtin_type == Variant::FLOAT) {
+ 								parser->push_warning(member.variable, GDScriptWarning::NARROWING_CONVERSION);
+ 							}
+@@ -1500,6 +1500,6 @@
+ 						push_error(vformat(R"(Function "%s" cannot be used as setter because of its signature.)", setter_function->identifier->name), member.variable);
+ 
+-					} else if (!is_type_compatible(member.variable->datatype, setter_function->parameters[0]->datatype, true)) {
+-						push_error(vformat(R"(Function with argument type "%s" cannot be used as setter for a property of type "%s".)", setter_function->parameters[0]->datatype.to_string(), member.variable->datatype.to_string()), member.variable);
++					} else if (!is_type_compatible(member.variable->read_datatype(), setter_function->parameters[0]->read_datatype(), true)) {
++						push_error(vformat(R"(Function with argument type "%s" cannot be used as setter for a property of type "%s".)", setter_function->parameters[0]->read_datatype().to_string(), member.variable->read_datatype().to_string()), member.variable);
+ 
+ 					} else {
+@@ -1507,5 +1507,5 @@
+ 
+ #ifdef DEBUG_ENABLED
+-						if (member.variable->datatype.builtin_type == Variant::FLOAT && setter_function->parameters[0]->datatype.builtin_type == Variant::INT) {
++						if (member.variable->read_datatype().builtin_type == Variant::FLOAT && setter_function->parameters[0]->read_datatype().builtin_type == Variant::INT) {
+ 							parser->push_warning(member.variable, GDScriptWarning::NARROWING_CONVERSION);
+ 						}
+@@ -1514,7 +1514,7 @@
+ 				}
+ 
+-				if (member.variable->datatype.is_variant() && has_valid_getter && has_valid_setter) {
+-					if (!is_type_compatible(getter_function->datatype, setter_function->parameters[0]->datatype, true)) {
+-						push_error(vformat(R"(Getter with type "%s" cannot be used along with setter of type "%s".)", getter_function->datatype.to_string(), setter_function->parameters[0]->datatype.to_string()), member.variable);
++				if (member.variable->read_datatype().is_variant() && has_valid_getter && has_valid_setter) {
++					if (!is_type_compatible(getter_function->read_datatype(), setter_function->parameters[0]->read_datatype(), true)) {
++						push_error(vformat(R"(Getter with type "%s" cannot be used along with setter of type "%s".)", getter_function->read_datatype().to_string(), setter_function->parameters[0]->read_datatype().to_string()), member.variable);
+ 					}
+ 				}
+@@ -1928,5 +1928,5 @@
+ 						break;
+ 					}
+-					const GDScriptParser::DataType &current_par_type = p_function->parameters[i]->datatype;
++					const GDScriptParser::DataType &current_par_type = p_function->parameters[i]->read_datatype();
+ 					i++;
+ 					// Check parameter type contravariance.
+@@ -2062,9 +2062,9 @@
+ 				// Mixed types.
+ 				// TODO: This could use the common supertype instead.
+-				p_suite->datatype.kind = GDScriptParser::DataType::VARIANT;
+-				p_suite->datatype.type_source = GDScriptParser::DataType::UNDETECTED;
++				p_suite->write_datatype().kind = GDScriptParser::DataType::VARIANT;
++				p_suite->write_datatype().type_source = GDScriptParser::DataType::UNDETECTED;
+ 			} else {
+ 				p_suite->set_datatype(p_statement->get_datatype());
+-				p_suite->datatype.type_source = GDScriptParser::DataType::INFERRED;
++				p_suite->write_datatype().type_source = GDScriptParser::DataType::INFERRED;
+ 			}
+ 			break;
+@@ -2202,5 +2202,5 @@
+ 			// Do not produce the `INFERRED_DECLARATION` warning on type import because there is no way to specify the true type.
+ 			// And removing the metatype makes it impossible to use the constant as a type hint (especially for enums).
+-			const bool is_type_import = is_constant && p_assignable->initializer != nullptr && p_assignable->initializer->datatype.is_meta_type;
++			const bool is_type_import = is_constant && p_assignable->initializer != nullptr && p_assignable->initializer->read_datatype().is_meta_type;
+ 			if (!is_type_import) {
+ 				parser->push_warning(p_assignable, GDScriptWarning::INFERRED_DECLARATION, declaration_type, p_assignable->identifier->name);
+@@ -2556,5 +2556,5 @@
+ 		if (is_void_function) {
+ 			p_return->void_return = true;
+-			const GDScriptParser::DataType &return_type = p_return->return_value->datatype;
++			const GDScriptParser::DataType &return_type = p_return->return_value->read_datatype();
+ 			if (is_call && !return_type.is_hard_type()) {
+ 				String function_name = parser->current_function->identifier ? parser->current_function->identifier->name.operator String() : String("<anonymous function>");
+@@ -2902,5 +2902,5 @@
+ 				bool need_warn = false;
+ 				if (is_subscript) {
+-					const GDScriptParser::DataType &id_type = id->datatype;
++					const GDScriptParser::DataType &id_type = id->read_datatype();
+ 					if (id_type.is_hard_type()) {
+ 						switch (id_type.kind) {
+@@ -2938,5 +2938,5 @@
+ 		return;
+ 	} else if (p_assignment->assignee->type == GDScriptParser::Node::SUBSCRIPT && static_cast<GDScriptParser::SubscriptNode *>(p_assignment->assignee)->base->is_constant) {
+-		const GDScriptParser::DataType &base_type = static_cast<GDScriptParser::SubscriptNode *>(p_assignment->assignee)->base->datatype;
++		const GDScriptParser::DataType &base_type = static_cast<GDScriptParser::SubscriptNode *>(p_assignment->assignee)->base->read_datatype();
+ 		if (base_type.kind != GDScriptParser::DataType::SCRIPT && base_type.kind != GDScriptParser::DataType::CLASS) { // Static variables.
+ 			push_error("Cannot assign a new value to a constant.", p_assignment->assignee);
+@@ -2949,5 +2949,5 @@
+ 		GDScriptParser::SubscriptNode *sub = static_cast<GDScriptParser::SubscriptNode *>(p_assignment->assignee);
+ 		while (sub) {
+-			const GDScriptParser::DataType &base_type = sub->base->datatype;
++			const GDScriptParser::DataType &base_type = sub->base->read_datatype();
+ 			if (base_type.is_hard_type() && base_type.is_read_only) {
+ 				if (base_type.kind == GDScriptParser::DataType::BUILTIN && !Variant::is_type_shared(base_type.builtin_type)) {
+@@ -6220,10 +6220,10 @@
+ 		GDScriptParser::SubscriptNode *subscript = static_cast<GDScriptParser::SubscriptNode *>(current);
+ 		GDScriptParser::ExpressionNode *base = subscript->base;
+-		if (base && base->datatype.is_typed_container_type() && !base->datatype.is_meta_type) {
++		if (base && base->read_datatype().is_typed_container_type() && !base->read_datatype().is_meta_type) {
+ 			GDScriptParser::IdentifierNode *base_id = nullptr;
+ 			GDScriptParser::DataType scope_type;
+ 			if (base->type == GDScriptParser::Node::IDENTIFIER) {
+ 				base_id = static_cast<GDScriptParser::IdentifierNode *>(base);
+-				scope_type = type_from_metatype(parser->current_class->datatype);
++				scope_type = type_from_metatype(parser->current_class->read_datatype());
+ 			} else if (base->type == GDScriptParser::Node::SUBSCRIPT) {
+ 				GDScriptParser::SubscriptNode *base_subscript = static_cast<GDScriptParser::SubscriptNode *>(base);
+@@ -6231,5 +6231,5 @@
+ 					base_id = base_subscript->attribute;
+ 					if (base_subscript->base) {
+-						scope_type = base_subscript->base->datatype;
++						scope_type = base_subscript->base->read_datatype();
+ 					}
+ 				}
+@@ -6247,5 +6247,5 @@
+ 						}
+ 
+-						const Variant::Type builtin_type = base->datatype.builtin_type;
++						const Variant::Type builtin_type = base->read_datatype().builtin_type;
+ 						if (member && Variant::has_builtin_method(builtin_type, member) && !Variant::is_builtin_method_const(builtin_type, member)) {
+ 							parser->push_warning(subscript, GDScriptWarning::CONFUSABLE_TEMPORARY_MODIFICATION, scope_native_type, base_id->name, member);
+--- a/modules/gdscript/gdscript_parser.cpp
++++ b/modules/gdscript/gdscript_parser.cpp
+@@ -4743,5 +4743,5 @@
+ 
+ 	// Use initializer type if specified type is `Variant`.
+-	if (export_type.is_variant() && variable->initializer != nullptr && variable->initializer->datatype.is_set()) {
++	if (export_type.is_variant() && variable->initializer != nullptr && variable->initializer->read_datatype().is_set()) {
+ 		export_type = variable->initializer->get_datatype();
+ 		export_type.type_source = DataType::INFERRED;
+@@ -4758,5 +4758,5 @@
+ 		is_array = true;
+ 		export_type = export_type.get_typed_container_type();
+-		export_type.type_source = variable->datatype.type_source;
++		export_type.type_source = variable->read_datatype().type_source;
+ 	}
+ 
+--- a/modules/gdscript/gdscript_compiler.cpp
++++ b/modules/gdscript/gdscript_compiler.cpp
+@@ -3101,6 +3101,6 @@
+ void GDScriptCompiler::convert_to_initializer_type(Variant &p_variant, const GDScriptParser::VariableNode *p_node) {
+ 	// Set p_variant to the value of p_node's initializer, with the type of p_node's variable.
+-	GDScriptParser::DataType member_t = p_node->datatype;
+-	GDScriptParser::DataType init_t = p_node->initializer->datatype;
++	GDScriptParser::DataType member_t = p_node->read_datatype();
++	GDScriptParser::DataType init_t = p_node->initializer->read_datatype();
+ 	if (member_t.is_hard_type() && init_t.is_hard_type() &&
+ 			member_t.kind == GDScriptParser::DataType::BUILTIN && init_t.kind == GDScriptParser::DataType::BUILTIN) {
+--- a/modules/gdscript/gdscript_editor.cpp
++++ b/modules/gdscript/gdscript_editor.cpp
+@@ -861,5 +861,5 @@
+ 				case GDScriptParser::Node::SUBSCRIPT: {
+ 					const GDScriptParser::SubscriptNode *sub = static_cast<const GDScriptParser::SubscriptNode *>(par->initializer);
+-					if (sub->is_attribute && sub->datatype.kind == GDScriptParser::DataType::ENUM && !sub->datatype.is_meta_type) {
++					if (sub->is_attribute && sub->read_datatype().kind == GDScriptParser::DataType::ENUM && !sub->read_datatype().is_meta_type) {
+ 						def_val = sub->get_datatype().to_string() + "." + sub->attribute->name;
+ 					} else if (sub->is_constant && sub->reduced) {
+@@ -1228,5 +1228,5 @@
+ 						break;
+ 					case GDScriptParser::ClassNode::Member::CONSTANT:
+-						if ((p_types_only && !member.constant->datatype.is_meta_type) || p_only_functions) {
++						if ((p_types_only && !member.constant->read_datatype().is_meta_type) || p_only_functions) {
+ 							continue;
+ 						}
+@@ -3102,8 +3102,8 @@
+ 						break;
+ 					}
+-					StringName native_type = tweened_object->datatype.native_type;
+-					switch (tweened_object->datatype.kind) {
++					StringName native_type = tweened_object->read_datatype().native_type;
++					switch (tweened_object->read_datatype().kind) {
+ 						case GDScriptParser::DataType::SCRIPT: {
+-							Ref<Script> script = tweened_object->datatype.script_type;
++							Ref<Script> script = tweened_object->read_datatype().script_type;
+ 							native_type = script->get_instance_base_type();
+ 							int n = 0;
+@@ -3125,5 +3125,5 @@
+ 						} break;
+ 						case GDScriptParser::DataType::CLASS: {
+-							GDScriptParser::ClassNode *clss = tweened_object->datatype.class_type;
++							GDScriptParser::ClassNode *clss = tweened_object->read_datatype().class_type;
+ 							native_type = clss->base_type.native_type;
+ 							int n = 0;
+@@ -3296,5 +3296,5 @@
+ 		if (node != nullptr) {
+ 			GDScriptParser::DataType assigned_type = _type_from_variant(node, p_context).type;
+-			GDScriptParser::DataType base_type = p_subscript->base->datatype;
++			GDScriptParser::DataType base_type = p_subscript->base->read_datatype();
+ 
+ 			if (p_subscript->base->type == GDScriptParser::Node::IDENTIFIER && base_type.type_source == GDScriptParser::DataType::ANNOTATED_EXPLICIT && (assigned_type.kind != base_type.kind || assigned_type.script_path != base_type.script_path || assigned_type.native_type != base_type.native_type)) {
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -88,4 +88,12 @@
+ 				pue_3ds_script_checkpoint("dependency parse", path);
+ #endif
++				// The immutable export may already have its token stream in RAM.
++				Ref<GDScript> loaded = GDScriptCache::get_cached_script(path);
++				if (loaded.is_valid() && path.begins_with("res://") && !loaded->get_binary_tokens_source().is_empty()) {
++					Vector<uint8_t> tokens = loaded->get_binary_tokens_source();
++					source_hash = hash_djb2_buffer(tokens.ptr(), tokens.size());
++					result = get_parser()->parse_binary(tokens, path);
++					break;
++				}
+ 				String remapped_path = ResourceLoader::path_remap(path);
+ 				if (remapped_path.has_extension("gdc")) {
+@@ -240,6 +248,5 @@
+ 		}
+ 	} else {
+-		String remapped_path = ResourceLoader::path_remap(p_path);
+-		if (!FileAccess::exists(remapped_path)) {
++		if (!FileAccess::exists(p_path + ".remap") && !FileAccess::exists(ResourceLoader::path_remap(p_path))) {
+ 			r_error = ERR_FILE_NOT_FOUND;
+ 			return ref;
+@@ -383,7 +390,6 @@
+ 	}
+ 
+-	const String remapped_path = ResourceLoader::path_remap(p_path);
+-
+ 	if (p_update_from_disk) {
++		const String remapped_path = ResourceLoader::path_remap(p_path);
+ 		if (remapped_path.has_extension("gdc")) {
+ 			Vector<uint8_t> buffer = get_binary_tokens(remapped_path);
